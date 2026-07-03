@@ -84,8 +84,10 @@ failure degrades gracefully instead of crashing the assistant.
 
 <img src="docs/hud.png" alt="NEXUS Mission Control HUD" width="100%" />
 
-Open `http://127.0.0.1:5000` while NEXUS runs and you get a live JARVIS-style
-mission control: the reactor core changes colour with NEXUS's state
+Run `python main.py --hud` (the HUD is opt-in, off by default so a normal
+voice-assistant launch never pops a browser tab) and open
+`http://127.0.0.1:5000` for a live JARVIS-style mission control: the reactor
+core changes colour with NEXUS's state
 (listening / thinking / speaking), every tool call and proactive announcement
 streams into the activity feed over SSE, the conversation log fills in real
 time, and the command bar drives the same agentic brain — including hands-free
@@ -146,7 +148,8 @@ notepad .env
 python main.py --selftest
 
 # 5. run it
-python main.py                 # full voice assistant
+python main.py                 # full voice assistant (HUD off by default)
+python main.py --hud           # voice assistant + the web Mission Control HUD
 python main.py --no-voice      # keyboard text mode
 python main.py --once "what's the time"   # one command and exit
 ```
@@ -176,7 +179,8 @@ The highlights:
 | `MORNING_BRIEFING_HOUR` | `8` | When the daily briefing may fire |
 | `HOME_CITY` | – | City for the briefing's weather line |
 
-Subsystems can also be disabled per-run: `--no-hud --no-telegram --no-mobile --no-proactive`.
+The web HUD is opt-in (`--hud`); Telegram/mobile/proactive can be disabled per-run:
+`--no-telegram --no-mobile --no-proactive`.
 
 ## Voice command examples
 

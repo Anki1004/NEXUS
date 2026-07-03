@@ -6,11 +6,12 @@ subsystems (HUD, Telegram bot, mobile server) each behind its own try/except;
 then runs the voice (or text) interaction loop.
 
 Run:
-    python main.py                 # full voice assistant
+    python main.py                 # full voice assistant (HUD off by default)
+    python main.py --hud           # also start the web Mission Control HUD
     python main.py --no-voice      # keyboard text mode (no mic/tts loop)
     python main.py --selftest      # init everything except the mic loop, report, exit
     python main.py --once "hello"  # handle one command and exit
-Flags: --no-hud --no-telegram --no-mobile  disable individual subsystems.
+Flags: --hud (opt-in)  --no-telegram --no-mobile --no-proactive  toggle subsystems.
 """
 from __future__ import annotations
 
@@ -94,8 +95,11 @@ def _get_registry():
 # ===========================================================================
 def start_subsystems(args) -> None:
     """Start HUD / Telegram / mobile, each behind its own guard."""
-    # --- HUD ---------------------------------------------------------------
-    if not args.no_hud:
+    # --- HUD -----------------------------------------------------------
+    # Off by default: the full voice assistant should not pop a browser tab.
+    # Pass --hud to opt in (e.g. when running headless/desktop mode for the
+    # web dashboard instead of the mic loop).
+    if args.hud:
         try:
             from ui import hud_server  # type: ignore
 
@@ -358,7 +362,8 @@ def run_voice_loop(learn: bool = True) -> int:
 # ===========================================================================
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="NEXUS v5 voice assistant")
-    p.add_argument("--no-hud", action="store_true", help="don't start the web HUD")
+    p.add_argument("--hud", action="store_true",
+                   help="also start the web Mission Control HUD (off by default)")
     p.add_argument("--no-voice", action="store_true",
                    help="keyboard text mode (no mic/tts loop)")
     p.add_argument("--no-telegram", action="store_true", help="don't start Telegram bot")
