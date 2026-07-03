@@ -1,0 +1,382 @@
+"""Microphone listening + wake word + speech-to-text for NEXUS v5.
+
+* ``wait_for_wake``  - blocks until the wake word is heard. Uses openWakeWord
+  (a real neural wake-word model, e.g. "hey jarvis") when installed; otherwise
+  falls back to the old transcribe-and-match loop (say "nexus" anywhere).
+* ``listen_once``    - records one utterance with adaptive (noise-floor
+  calibrated) energy endpointing and transcribes it with faster-whisper
+  (GPU if available, else CPU), falling back to Google STT.
+* ``wait_for_interrupt`` - barge-in detector: watches the mic while NEXUS is
+  speaking and returns True if the user talks over it.
+
+All hardware/dependency problems degrade gracefully: a clear error is logged
+and a safe value is returned rather than crashing.
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+import time
+import wave
+
+from core.logger import get_logger
+from core.language import detect_language
+
+_SAMPLE_RATE = 16000
+_CHANNELS = 1
+_BLOCK = 0.05            # 50 ms analysis blocks
+_SILENCE_HANG = 0.9     # seconds of silence that ends an utterance
+_MAX_RECORD = 15.0      # hard cap on a single utterance
+_START_GRACE = 2.5      # seconds to wait for speech to begin
+_RMS_FLOOR_MIN = 0.006  # lowest usable noise floor (normalized float32)
+_RMS_FLOOR_MAX = 0.05   # cap so speech during calibration can't deafen us
+_RMS_START_MULT = 3.0   # speech must exceed floor * this to start recording
+_RMS_KEEP_MULT = 1.8    # ... and stay above floor * this to keep recording
+
+_OWW_CHUNK = 1280        # 80 ms int16 frames expected by openWakeWord
+
+# Barge-in: how loud (vs the floor measured while NEXUS speaks) and for how
+# long the user must talk before we cut the TTS. Conservative on purpose so
+# speaker echo doesn't self-interrupt.
+_INTERRUPT_MULT = 3.5
+_INTERRUPT_ABS = 0.02
+_INTERRUPT_SUSTAIN = 0.35
+
+
+class Listener:
+    """Wake word, utterance recording and transcription."""
+
+    def __init__(self, settings, logger=None) -> None:
+        self.settings = settings
+        self.log = logger or get_logger(__name__)
+        self._whisper = None
+        self._whisper_failed = False
+        self._device = None  # 'cuda' or 'cpu', resolved lazily
+        self._oww = None
+        self._oww_failed = False
+        self._noise_floor = _RMS_FLOOR_MIN
+
+    # ------------------------------------------------------------------ #
+    # One utterance
+    # ------------------------------------------------------------------ #
+    def listen_once(self, timeout: float = 8) -> tuple[str | None, str]:
+        wav_path = self._record(timeout=timeout)
+        if not wav_path:
+            return None, self.settings.LANG_DEFAULT
+
+        try:
+            text = self._transcribe(wav_path)
+        finally:
+            try:
+                os.remove(wav_path)
+            except Exception:
+                pass
+
+        if not text:
+            return None, self.settings.LANG_DEFAULT
+        text = text.strip()
+        lang = detect_language(text)
+        self.log.info("Heard (%s): %s", lang, text)
+        return text, lang
+
+    # ------------------------------------------------------------------ #
+    # Wake word
+    # ------------------------------------------------------------------ #
+    def wait_for_wake(self) -> bool:
+        """Block until the wake word is detected. Returns True on detect."""
+        engine = (getattr(self.settings, "WAKEWORD_ENGINE", "auto") or "auto").lower()
+        if engine in ("auto", "openwakeword"):
+            oww = self._load_oww()
+            if oww is not None:
+                return self._wait_for_wake_oww(oww)
+            if engine == "openwakeword":
+                self.log.warning(
+                    "openWakeWord requested but unavailable; using transcribe fallback."
+                )
+        return self._wait_for_wake_transcribe()
+
+    def _load_oww(self):
+        if self._oww is not None or self._oww_failed:
+            return self._oww
+        model_name = getattr(self.settings, "OPENWAKEWORD_MODEL", "hey_jarvis") or "hey_jarvis"
+        try:
+            import openwakeword
+            from openwakeword.model import Model
+
+            # First run needs the model files; harmless no-op when cached.
+            try:
+                openwakeword.utils.download_models([model_name])
+            except Exception as e:  # noqa: BLE001
+                self.log.debug("openWakeWord model download skipped: %s", e)
+            self._oww = Model(
+                wakeword_models=[model_name], inference_framework="onnx"
+            )
+            self.log.info("openWakeWord ready (model=%s).", model_name)
+        except Exception as e:  # noqa: BLE001
+            self.log.warning("openWakeWord unavailable: %s", str(e)[:200])
+            self._oww_failed = True
+            self._oww = None
+        return self._oww
+
+    def _wait_for_wake_oww(self, oww) -> bool:
+        try:
+            import numpy as np
+            import sounddevice as sd
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Audio deps missing (sounddevice/numpy): %s", e)
+            return self._wait_for_wake_transcribe()
+
+        threshold = float(getattr(self.settings, "WAKEWORD_THRESHOLD", 0.5) or 0.5)
+        try:
+            with sd.InputStream(
+                samplerate=_SAMPLE_RATE,
+                channels=_CHANNELS,
+                dtype="int16",
+                blocksize=_OWW_CHUNK,
+            ) as stream:
+                while True:
+                    data, _ = stream.read(_OWW_CHUNK)
+                    chunk = data[:, 0] if data.ndim > 1 else data
+                    scores = oww.predict(np.asarray(chunk, dtype=np.int16))
+                    if scores and max(scores.values()) >= threshold:
+                        self.log.info("Wake word detected (score=%.2f).",
+                                      max(scores.values()))
+                        try:
+                            oww.reset()
+                        except Exception:
+                            pass
+                        return True
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Wake-word stream failed: %s", e)
+            time.sleep(0.5)
+            return self._wait_for_wake_transcribe()
+
+    def _wait_for_wake_transcribe(self) -> bool:
+        """Legacy fallback: transcribe utterances until one contains the word."""
+        wake = (self.settings.WAKE_WORD or "nexus").lower()
+        while True:
+            text, _ = self.listen_once(timeout=8)
+            if text and wake in text.lower():
+                self.log.info("Wake word detected.")
+                return True
+            # If the mic/deps are dead, listen_once returns None continuously;
+            # avoid a hot loop.
+            if text is None:
+                time.sleep(0.3)
+
+    # ------------------------------------------------------------------ #
+    # Barge-in (interrupt NEXUS while it speaks)
+    # ------------------------------------------------------------------ #
+    def wait_for_interrupt(self, active_fn, max_wait: float = 60.0) -> bool:
+        """Watch the mic while ``active_fn()`` is True (i.e. TTS is playing).
+
+        Returns True as soon as sustained speech is heard (the user talking
+        over NEXUS), False when ``active_fn`` goes False or ``max_wait`` ends.
+        The noise floor is calibrated during the first ~0.3 s of monitoring so
+        the speaker's own audio bleeding into the mic doesn't self-trigger.
+        """
+        try:
+            import numpy as np
+            import sounddevice as sd
+        except Exception:  # noqa: BLE001
+            return False
+
+        blocksize = int(_SAMPLE_RATE * _BLOCK)
+        calib: list[float] = []
+        loud_for = 0.0
+        elapsed = 0.0
+        try:
+            with sd.InputStream(
+                samplerate=_SAMPLE_RATE,
+                channels=_CHANNELS,
+                dtype="float32",
+                blocksize=blocksize,
+            ) as stream:
+                while active_fn() and elapsed < max_wait:
+                    data, _ = stream.read(blocksize)
+                    chunk = data[:, 0] if data.ndim > 1 else data
+                    rms = float(np.sqrt(np.mean(np.square(chunk))) or 0.0)
+                    elapsed += _BLOCK
+
+                    if elapsed <= 0.3:  # calibration window (includes TTS bleed)
+                        calib.append(rms)
+                        continue
+                    floor = max(sum(calib) / max(len(calib), 1), _RMS_FLOOR_MIN)
+                    if rms >= max(floor * _INTERRUPT_MULT, _INTERRUPT_ABS):
+                        loud_for += _BLOCK
+                        if loud_for >= _INTERRUPT_SUSTAIN:
+                            self.log.info("Barge-in detected (rms=%.3f).", rms)
+                            return True
+                    else:
+                        loud_for = max(0.0, loud_for - _BLOCK / 2)
+        except Exception as e:  # noqa: BLE001
+            self.log.debug("Barge-in monitor failed: %s", e)
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Recording (sounddevice + adaptive RMS endpointing)
+    # ------------------------------------------------------------------ #
+    def _record(self, timeout: float) -> str | None:
+        try:
+            import numpy as np
+            import sounddevice as sd
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Audio deps missing (sounddevice/numpy): %s", e)
+            return None
+
+        frames: list = []
+        blocksize = int(_SAMPLE_RATE * _BLOCK)
+        started = False
+        silent_for = 0.0
+        elapsed = 0.0
+        grace = 0.0
+        calib: list[float] = []
+
+        try:
+            with sd.InputStream(
+                samplerate=_SAMPLE_RATE,
+                channels=_CHANNELS,
+                dtype="float32",
+                blocksize=blocksize,
+            ) as stream:
+                while True:
+                    data, _ = stream.read(blocksize)
+                    chunk = data[:, 0] if data.ndim > 1 else data
+                    rms = float(np.sqrt(np.mean(np.square(chunk))) or 0.0)
+                    elapsed += _BLOCK
+
+                    # Calibrate the ambient noise floor over the first 0.4 s
+                    # so thresholds adapt to fans/AC/quiet rooms automatically.
+                    if not started and elapsed <= 0.4:
+                        calib.append(rms)
+                        grace += _BLOCK
+                        continue
+                    if calib:
+                        self._noise_floor = min(
+                            max(sum(calib) / len(calib), _RMS_FLOOR_MIN),
+                            _RMS_FLOOR_MAX,
+                        )
+                        calib = []
+                    start_thr = self._noise_floor * _RMS_START_MULT
+                    keep_thr = self._noise_floor * _RMS_KEEP_MULT
+
+                    if not started:
+                        grace += _BLOCK
+                        if rms >= start_thr:
+                            started = True
+                            frames.append(chunk.copy())
+                        elif grace >= max(timeout, _START_GRACE):
+                            return None  # no speech began
+                        continue
+
+                    frames.append(chunk.copy())
+                    if rms < keep_thr:
+                        silent_for += _BLOCK
+                        if silent_for >= _SILENCE_HANG:
+                            break
+                    else:
+                        silent_for = 0.0
+
+                    if elapsed >= _MAX_RECORD:
+                        break
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Microphone capture failed: %s", e)
+            return None
+
+        if not frames:
+            return None
+
+        try:
+            import numpy as np
+
+            audio = np.concatenate(frames)
+            pcm16 = np.clip(audio * 32767, -32768, 32767).astype("int16")
+            tmp = tempfile.NamedTemporaryFile(
+                suffix=".wav", delete=False, dir=str(self.settings.DATA_DIR)
+            )
+            tmp.close()
+            with wave.open(tmp.name, "wb") as wf:
+                wf.setnchannels(_CHANNELS)
+                wf.setsampwidth(2)
+                wf.setframerate(_SAMPLE_RATE)
+                wf.writeframes(pcm16.tobytes())
+            return tmp.name
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Failed to write temp wav: %s", e)
+            return None
+
+    # ------------------------------------------------------------------ #
+    # Transcription
+    # ------------------------------------------------------------------ #
+    def _load_whisper(self):
+        if self._whisper is not None or self._whisper_failed:
+            return self._whisper
+        # By default load ONLY from the local HF cache (no downloads): a failed
+        # 'base' download was throwing a Windows "access denied" on the cache
+        # and killing STT. Set WHISPER_ALLOW_DOWNLOAD=true once to fetch a new
+        # model (e.g. 'large-v3-turbo' or 'distil-large-v3').
+        if not getattr(self.settings, "WHISPER_ALLOW_DOWNLOAD", False):
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+            os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+        try:
+            from faster_whisper import WhisperModel
+        except Exception as e:  # noqa: BLE001
+            self.log.warning("faster-whisper not installed: %s", e)
+            self._whisper_failed = True
+            return None
+        device, compute = self._pick_device()
+        tried: list[str] = []
+        # Try the configured model, then known cached fallbacks.
+        for name in (self.settings.WHISPER_MODEL, "small", "tiny", "base"):
+            if not name or name in tried:
+                continue
+            tried.append(name)
+            try:
+                self.log.info("Loading faster-whisper '%s' on %s (%s)...", name, device, compute)
+                self._whisper = WhisperModel(name, device=device, compute_type=compute)
+                return self._whisper
+            except Exception as e:  # noqa: BLE001
+                self.log.warning("faster-whisper '%s' unavailable: %s", name, str(e)[:120])
+        self._whisper_failed = True
+        self._whisper = None
+        return None
+
+    def _pick_device(self) -> tuple[str, str]:
+        if self._device:
+            return self._device
+        device, compute = "cpu", "int8"
+        try:
+            import ctranslate2  # bundled with faster-whisper
+
+            if ctranslate2.get_cuda_device_count() > 0:
+                device, compute = "cuda", "int8"
+        except Exception:
+            pass
+        self._device = (device, compute)
+        return self._device
+
+    def _transcribe(self, wav_path: str) -> str | None:
+        model = self._load_whisper()
+        if model is not None:
+            try:
+                segments, _info = model.transcribe(wav_path, beam_size=1)
+                return "".join(seg.text for seg in segments).strip()
+            except Exception as e:  # noqa: BLE001
+                self.log.warning("Whisper transcription failed: %s", e)
+
+        # Fallback: SpeechRecognition + Google (only when whisper is unavailable).
+        try:
+            import speech_recognition as sr
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            r = sr.Recognizer()
+            with sr.AudioFile(wav_path) as src:
+                audio = r.record(src)
+            return r.recognize_google(audio)
+        except sr.UnknownValueError:
+            return None  # no speech recognised (silence/noise) - normal, don't log
+        except Exception as e:  # noqa: BLE001
+            # network/quota/other -> log quietly so we never flood the console
+            self.log.debug("STT fallback failed: %s", e)
+            return None

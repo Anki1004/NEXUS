@@ -1,0 +1,50 @@
+# ============================================================================
+# Secrets & credentials — NEVER commit these
+# ============================================================================
+.env
+.env.local
+
+# ============================================================================
+# Personal data — the ENTIRE data/ dir is runtime state (contacts, memory
+# vault, tokens, browser profiles, screenshots); it is recreated on first run.
+# ============================================================================
+data/
+known_faces/
+PyWhatKit_DB.txt
+
+# ============================================================================
+# Old private archive (reference only — not part of the open-source release)
+# ============================================================================
+_archive_v4.8/
+
+# ============================================================================
+# Python
+# ============================================================================
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# ============================================================================
+# Runtime artifacts
+# ============================================================================
+logs/
+screenshots/
+*.wav.tmp
+example-domains-result.png
+github_repo_ml_for_beginners.png
+github_search_results.png
+
+# ============================================================================
+# Tooling / editor noise
+# ============================================================================
+.claude/
+.playwright-mcp/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Junk files
+=0.40.0

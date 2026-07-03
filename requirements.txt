@@ -1,0 +1,83 @@
+# ============================================================================
+# NEXUS v5 - Python requirements (Windows 11, Python 3.10/3.11 recommended)
+# Install with:  pip install -r requirements.txt
+# ============================================================================
+#
+# ---------------------------------------------------------------------------
+# EXTERNAL (non-pip) INSTALLS YOU STILL NEED:
+#   1. Tesseract-OCR binary (for vision/OCR tools)
+#        Download: https://github.com/UB-Mannheim/tesseract/wiki
+#        Install and either add it to PATH or set the path inside vision tool.
+#   2. (Optional) NVIDIA CUDA Toolkit + cuDNN for GPU-accelerated Whisper STT.
+#        Without it, faster-whisper runs on CPU (slower but works).
+#   3. (Optional) Ollama for local LLM / vision models (llava, qwen, etc.).
+#        Download: https://ollama.com  then e.g. `ollama pull llava:7b`
+#   4. (Optional) ffmpeg on PATH improves audio handling for some libs.
+# ---------------------------------------------------------------------------
+
+# --- Core / config ---
+python-dotenv
+requests
+
+# --- Speech-to-text (local, GPU-capable, no torch needed) ---
+faster-whisper
+sounddevice
+numpy
+SpeechRecognition
+
+# --- Wake word (neural "hey jarvis" detection; onnx, no torch) ---
+openwakeword
+onnxruntime
+
+# --- Text-to-speech ---
+# edge-tts: free natural Microsoft neural voices (Hindi + English, online)
+# soundfile: decodes the mp3 to PCM for interruptible playback (no ffmpeg needed)
+# pydub: mp3 decode fallback (uses ffmpeg if soundfile can't)
+# pyttsx3: offline fallback voice
+edge-tts
+soundfile
+pydub
+pyttsx3
+
+# --- Desktop / window / automation ---
+pyautogui
+pygetwindow
+pyperclip
+pywin32
+
+
+# --- System control / monitoring ---
+psutil
+screen-brightness-control
+pycaw
+comtypes
+
+# --- Vision / OCR ---
+Pillow
+pytesseract
+
+# --- Apps / web ---
+AppOpener
+pywhatkit
+
+# --- Servers / tunnelling (HUD, mobile, telegram) ---
+flask
+flask-cors
+pyngrok
+
+# --- NEXUS feature modules (finance, gmail/notion/spotify, automation, vision) ---
+yfinance
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
+spotipy
+selenium
+opencv-python
+
+# --- Document / file generation (skills: PDF, DOCX, XLSX, PPTX, Markdown) ---
+reportlab
+pypdf
+python-docx
+openpyxl
+python-pptx
+markdown

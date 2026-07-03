@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS · Neural Execution Core</title>
+<style>
+  :root{
+    --accent:#27c7ff;            /* state-driven accent (cyan idle) */
+    --accent-soft:rgba(39,199,255,.22);
+    --gold:#d9a73c;
+    --ink:#eaf4ff;
+    --muted:#7e93ad;
+    --panel:rgba(10,16,26,.55);
+    --line:rgba(217,167,60,.28);  /* gold hairline */
+    --bg:#05070d;
+    font-family:'Segoe UI',system-ui,Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    color:var(--ink); background:var(--bg); overflow:hidden;
+    background-image:linear-gradient(180deg,rgba(5,7,13,.55),rgba(5,7,13,.82)),
+                     url('/assets/hud_bg.png');
+    background-size:cover; background-position:center;
+  }
+  /* ---------- layout ---------- */
+  .grid{
+    height:100vh; display:grid;
+    grid-template-columns:300px 1fr 340px;
+    grid-template-rows:64px 1fr 78px;
+    grid-template-areas:"top top top" "left center right" "bar bar bar";
+    gap:16px; padding:16px;
+  }
+  .topbar{grid-area:top; display:flex; align-items:center; gap:16px;}
+  .left{grid-area:left}.center{grid-area:center}.right{grid-area:right}
+  .bar{grid-area:bar}
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    backdrop-filter:blur(9px); -webkit-backdrop-filter:blur(9px);
+    box-shadow:0 8px 40px rgba(0,0,0,.45), inset 0 0 30px rgba(39,199,255,.04);
+    padding:16px;
+  }
+  /* ---------- top bar ---------- */
+  .topbar .mark{height:42px; width:42px; filter:drop-shadow(0 0 8px var(--accent-soft));
+                mix-blend-mode:screen}
+  .brand{display:flex; flex-direction:column; line-height:1.1}
+  .brand b{font-size:22px; letter-spacing:7px; color:#fff;
+           text-shadow:0 0 14px var(--accent-soft)}
+  .brand small{font-size:10px; letter-spacing:4px; color:var(--gold); text-transform:uppercase}
+  .topbar .spacer{flex:1}
+  .clock{font-family:Consolas,monospace; font-size:14px; color:var(--muted); text-align:right}
+  .clock b{color:var(--ink); font-size:18px; letter-spacing:1px}
+  .online{display:flex; align-items:center; gap:7px; font-size:11px; color:var(--muted);
+          text-transform:uppercase; letter-spacing:2px}
+  .online .dot{width:9px;height:9px;border-radius:50%;background:#34d77b;
+               box-shadow:0 0 10px #34d77b}
+  .online.off .dot{background:#ff5a5a; box-shadow:0 0 10px #ff5a5a}
+
+  /* ---------- centre : the reactor ---------- */
+  .center{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px}
+  .reactor{position:relative; width:340px; height:340px; display:flex;
+           align-items:center; justify-content:center}
+  .reactor .glow{position:absolute; inset:0; border-radius:50%;
+    background:radial-gradient(circle at 50% 50%, var(--accent-soft) 0%, transparent 62%);
+    animation:breathe 4s ease-in-out infinite; filter:blur(6px)}
+  .ring{position:absolute; border-radius:50%; border:2px solid transparent}
+  .r1{inset:6px;  border-top-color:var(--accent); border-right-color:var(--accent);
+      opacity:.85; animation:spin 9s linear infinite}
+  .r2{inset:34px; border-bottom-color:var(--gold); border-left-color:var(--gold);
+      opacity:.7; animation:spin 6s linear infinite reverse}
+  .r3{inset:62px; border-top-color:var(--accent); border-left-color:var(--accent);
+      opacity:.5; animation:spin 14s linear infinite}
+  .core{width:188px; height:188px; object-fit:contain; mix-blend-mode:screen;
+        filter:drop-shadow(0 0 18px var(--accent-soft)) drop-shadow(0 0 40px var(--accent-soft));
+        animation:coreSpin 26s linear infinite, pulse 4s ease-in-out infinite}
+  .statelabel{font-size:13px; letter-spacing:6px; text-transform:uppercase;
+              color:var(--accent); text-shadow:0 0 12px var(--accent-soft); font-weight:600}
+  .exchange{max-width:560px; text-align:center}
+  .exchange .you{font-size:13px; color:var(--gold); letter-spacing:1px; margin-bottom:6px; min-height:16px}
+  .exchange .nex{font-size:20px; color:var(--ink); line-height:1.45; min-height:24px}
+
+  /* ---------- panels content ---------- */
+  .h{font-size:11px; letter-spacing:3px; text-transform:uppercase; color:var(--gold);
+     margin-bottom:14px; display:flex; align-items:center; gap:8px}
+  .h::before{content:""; width:14px; height:2px; background:var(--gold)}
+  .gauge{display:flex; align-items:center; gap:14px; margin-bottom:16px}
+  .dial{--v:0; width:62px; height:62px; border-radius:50%; flex:0 0 auto;
+    background:conic-gradient(var(--accent) calc(var(--v)*1%), rgba(255,255,255,.06) 0);
+    display:flex; align-items:center; justify-content:center; transition:--v .6s;
+    box-shadow:0 0 14px var(--accent-soft)}
+  .dial i{width:48px;height:48px;border-radius:50%;background:#0a1018;
+          display:flex;align-items:center;justify-content:center;font-style:normal;
+          font-family:Consolas,monospace;font-size:14px;color:var(--ink)}
+  .gauge .lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+  .gauge .lbl b{display:block;color:var(--ink);font-size:13px;letter-spacing:0;text-transform:none;margin-top:2px}
+  .stat{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);
+        padding:6px 0;border-top:1px solid rgba(255,255,255,.05)}
+  .stat b{color:var(--accent);font-family:Consolas,monospace}
+
+  .provs{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-bottom:16px}
+  .prov{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+  .prov .d{width:8px;height:8px;border-radius:50%;background:#3a4658}
+  .prov.on{color:var(--ink)} .prov.on .d{background:#34d77b;box-shadow:0 0 8px #34d77b}
+  .feed{overflow-y:auto;max-height:38vh;display:flex;flex-direction:column;gap:7px}
+  .feed::-webkit-scrollbar{width:5px}.feed::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+  .ev{font-size:12px;line-height:1.4;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.03);
+      border-left:2px solid var(--line)}
+  .ev .t{color:var(--muted);font-family:Consolas,monospace;font-size:10px;margin-right:6px}
+  .ev.tool{border-left-color:var(--accent)} .ev.tool b{color:var(--accent)}
+  .ev.err{border-left-color:#ff5a5a;color:#ffb3b3}
+
+  /* ---------- command bar ---------- */
+  .bar{display:flex; align-items:center; gap:12px}
+  .bar input{flex:1; background:rgba(8,12,20,.7); border:1px solid var(--line);
+    border-radius:14px; padding:0 18px; height:48px; color:var(--ink); font-size:16px; outline:none}
+  .bar input:focus{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft)}
+  .bar button{height:48px; border:0; border-radius:14px; cursor:pointer; font-size:15px; font-weight:600;
+    background:linear-gradient(135deg,var(--accent),var(--gold)); color:#04111a; padding:0 22px}
+  .bar .mic{width:48px; padding:0; font-size:20px; position:relative}
+  .bar button:disabled{opacity:.5}
+  /* wake-word listening: mic glows + pulses green */
+  .bar .mic.wake{background:linear-gradient(135deg,#33e6a6,#1fc7ff);
+    box-shadow:0 0 0 0 rgba(51,230,166,.6); animation:wakepulse 1.8s ease-out infinite}
+  @keyframes wakepulse{0%{box-shadow:0 0 0 0 rgba(51,230,166,.55)}
+    100%{box-shadow:0 0 0 14px rgba(51,230,166,0)}}
+
+  /* ---------- state themes ---------- */
+  body[data-state="listening"]{--accent:#33e6a6;--accent-soft:rgba(51,230,166,.24)}
+  body[data-state="thinking"] {--accent:#b98bff;--accent-soft:rgba(185,139,255,.26)}
+  body[data-state="speaking"] {--accent:#ffb347;--accent-soft:rgba(255,179,71,.26)}
+  body[data-state="error"]    {--accent:#ff5a5a;--accent-soft:rgba(255,90,90,.30)}
+  body[data-state="thinking"] .r1{animation-duration:3s}
+  body[data-state="thinking"] .r2{animation-duration:2s}
+  body[data-state="listening"] .glow{animation-duration:1.6s}
+  body[data-state="speaking"] .core{animation:coreSpin 26s linear infinite, pulse 1s ease-in-out infinite}
+
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes coreSpin{to{transform:rotate(360deg)}}
+  @keyframes breathe{0%,100%{opacity:.5;transform:scale(.96)}50%{opacity:1;transform:scale(1.04)}}
+  @keyframes pulse{0%,100%{filter:drop-shadow(0 0 16px var(--accent-soft)) drop-shadow(0 0 36px var(--accent-soft))}
+                   50%{filter:drop-shadow(0 0 26px var(--accent-soft)) drop-shadow(0 0 64px var(--accent-soft))}}
+</style>
+</head>
+<body data-state="idle">
+  <div class="grid">
+    <!-- TOP -->
+    <div class="topbar">
+      <img class="mark" src="/assets/emblem.png" alt="">
+      <div class="brand"><b>NEXUS</b><small>Neural Execution Core</small></div>
+      <div class="spacer"></div>
+      <div class="clock"><b id="clk">--:--</b><div id="date">—</div></div>
+      <div class="online" id="online"><span class="dot"></span><span id="onlbl">Online</span></div>
+    </div>
+
+    <!-- LEFT : vitals -->
+    <div class="left panel">
+      <div class="h">System Vitals</div>
+      <div class="gauge"><div class="dial" id="d_cpu"><i id="v_cpu">0%</i></div>
+        <div class="lbl">CPU<b id="t_cpu">—</b></div></div>
+      <div class="gauge"><div class="dial" id="d_ram"><i id="v_ram">0%</i></div>
+        <div class="lbl">Memory<b id="t_ram">—</b></div></div>
+      <div class="gauge"><div class="dial" id="d_bat"><i id="v_bat">—</i></div>
+        <div class="lbl">Battery<b id="t_bat">—</b></div></div>
+      <div class="stat"><span>Tools online</span><b id="s_tools">—</b></div>
+      <div class="stat"><span>AI engines</span><b id="s_eng">—</b></div>
+    </div>
+
+    <!-- CENTER : reactor -->
+    <div class="center">
+      <div class="reactor">
+        <div class="glow"></div>
+        <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+        <img class="core" src="/assets/emblem.png" alt="">
+      </div>
+      <div class="statelabel" id="state">STANDBY</div>
+      <div class="exchange">
+        <div class="you" id="lastyou"></div>
+        <div class="nex" id="lastnex">Awaiting your command, sir.</div>
+      </div>
+    </div>
+
+    <!-- RIGHT : providers + activity -->
+    <div class="right panel">
+      <div class="h">AI Providers</div>
+      <div class="provs" id="provs"></div>
+      <div class="h">Activity</div>
+      <div class="feed" id="feed"></div>
+    </div>
+
+    <!-- BOTTOM : command -->
+    <form class="bar" id="form">
+      <input id="cmd" type="text" placeholder="Talk to NEXUS…" autocomplete="off" />
+      <button class="mic" id="mic" type="button" title="Voice">🎙</button>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </div>
+
+<script>
+(function(){
+  var $ = function(id){return document.getElementById(id)};
+  // ---- clock ----
+  function tick(){
+    var d=new Date();
+    $('clk').textContent=d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    $('date').textContent=d.toLocaleDateString([], {weekday:'short',day:'numeric',month:'short'});
+  } tick(); setInterval(tick,1000);
+
+  // ---- state ----
+  var LABELS={idle:'STANDBY',listening:'LISTENING',thinking:'PROCESSING',speaking:'SPEAKING',error:'FAULT'};
+  function setState(s){ s=(s||'idle'); document.body.dataset.state=s; $('state').textContent=LABELS[s]||s.toUpperCase(); }
+
+  // ---- typewriter for NEXUS reply ----
+  var twTimer=null;
+  function typeReply(txt){
+    clearInterval(twTimer); var el=$('lastnex'); el.textContent=''; var i=0; txt=String(txt||'');
+    twTimer=setInterval(function(){ el.textContent=txt.slice(0,++i); if(i>=txt.length)clearInterval(twTimer); }, 14);
+  }
+
+  // ---- speech output (NEXUS talks via the browser's Web Speech voice) ----
+  var VOICES=[];
+  function loadVoices(){ try{ VOICES=window.speechSynthesis.getVoices()||[]; }catch(e){} }
+  if('speechSynthesis' in window){
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged=loadVoices;
+  }
+  function pickVoice(lang){
+    if(!VOICES.length) loadVoices();
+    var want = lang==='hi' ? /hi-?IN|hindi/i : /en-?(IN|GB|US)/i;
+    // Prefer a richer/“natural” voice when one is installed.
+    var nice = VOICES.filter(function(v){return want.test(v.lang)||want.test(v.name);})
+                     .sort(function(a,b){ return (/natural|online|google|aria|jenny|ravi/i.test(b.name)?1:0)
+                                               -(/natural|online|google|aria|jenny|ravi/i.test(a.name)?1:0); });
+    return nice[0] || VOICES.find(function(v){return /^en/i.test(v.lang);}) || VOICES[0] || null;
+  }
+  var nexusSpeaking=false, speakDoneAt=0;
+  function speak(text, lang){
+    try{
+      if(!('speechSynthesis' in window) || !text){ setState('idle'); return; }
+      window.speechSynthesis.cancel();            // barge-in: drop any current speech
+      var u=new SpeechSynthesisUtterance(String(text));
+      var v=pickVoice(lang); if(v){ u.voice=v; u.lang=v.lang; }
+      u.rate=1.03; u.pitch=1.0; u.volume=1.0;
+      u.onstart=function(){ nexusSpeaking=true; setState('speaking'); };
+      u.onend=function(){ nexusSpeaking=false; speakDoneAt=Date.now(); setState('idle'); };
+      u.onerror=function(){ nexusSpeaking=false; speakDoneAt=Date.now(); setState('idle'); };
+      nexusSpeaking=true;
+      window.speechSynthesis.speak(u);
+    }catch(e){ nexusSpeaking=false; setState('idle'); }
+  }
+
+  // ---- activity feed ----
+  function esc(t){var d=document.createElement('div');d.textContent=t==null?'':String(t);return d.innerHTML;}
+  function hhmm(ts){var d=ts?new Date(ts):new Date();return d.toLocaleTimeString([], {hour12:false});}
+  function addEv(html,cls){
+    var f=$('feed'); var e=document.createElement('div'); e.className='ev '+(cls||''); e.innerHTML=html;
+    f.insertBefore(e,f.firstChild);
+    while(f.childNodes.length>80) f.removeChild(f.lastChild);
+  }
+
+  // ---- SSE stream ----
+  function connect(){
+    var es=new EventSource('/stream');
+    es.onmessage=function(m){
+      var d; try{d=JSON.parse(m.data);}catch(e){return;}
+      if(d.type==='state'){ setState(d.state); }
+      else if(d.type==='text'){
+        if(d.role==='user'){ $('lastyou').textContent='“'+d.text+'”'; }
+        else { typeReply(d.text); }
+      }
+      else if(d.type==='tool'){
+        addEv('<span class="t">'+hhmm(d.ts)+'</span> <b>'+esc(d.name)+'</b>', 'tool');
+      }
+      else if(d.type==='log'){
+        var cls=(d.level==='ERROR'||d.level==='WARNING')?'err':'';
+        addEv('<span class="t">'+hhmm(d.ts)+'</span> '+esc(d.msg), cls);
+      }
+    };
+    es.onerror=function(){ $('online').classList.add('off'); $('onlbl').textContent='Reconnecting'; };
+    es.onopen =function(){ $('online').classList.remove('off'); $('onlbl').textContent='Online'; };
+  }
+  connect();
+
+  // ---- vitals poll ----
+  function setDial(id,val,label,txt){
+    var dial=$('d_'+id); if(dial) dial.style.setProperty('--v', Math.max(0,Math.min(100,val||0)));
+    $('v_'+id).textContent = txt!=null?txt:(Math.round(val)+'%');
+    if(label!=null) $('t_'+id).textContent=label;
+  }
+  function vitals(){
+    fetch('/vitals').then(function(r){return r.json()}).then(function(v){
+      setDial('cpu', v.cpu_percent, (v.cpu_percent||0)+'% load');
+      setDial('ram', v.ram_percent, (v.ram_used_gb||0)+' / '+(v.ram_total_gb||0)+' GB');
+      if(v.battery_percent==null){ setDial('bat',0,'No battery','N/A'); }
+      else { setDial('bat', v.battery_percent, (v.battery_plugged?'Charging':'On battery'), Math.round(v.battery_percent)+'%'); }
+      $('s_tools').textContent = v.tool_count!=null?v.tool_count:'—';
+      var p=v.providers||{}; var names={anthropic:'Anthropic',groq:'Groq',gemini:'Gemini',cerebras:'Cerebras',openrouter:'OpenRouter',github:'GitHub',nvidia:'NVIDIA',ollama:'Ollama'};
+      var box=$('provs'); box.innerHTML=''; var on=0;
+      Object.keys(names).forEach(function(k){
+        var ok=!!p[k]; if(ok)on++;
+        box.innerHTML+='<div class="prov '+(ok?'on':'')+'"><span class="d"></span>'+names[k]+'</div>';
+      });
+      $('s_eng').textContent = on;
+    }).catch(function(){});
+  }
+  vitals(); setInterval(vitals,2500);
+
+  // ---- command flow (shared by typed input, mic button and wake word) ----
+  var form=$('form'), cmd=$('cmd'), send=$('send');
+  function runCommand(t){
+    t=(t||'').trim(); if(!t) return;
+    $('lastyou').textContent='“'+t+'”'; cmd.value=''; send.disabled=true; setState('thinking');
+    var ctrl=(window.AbortController?new AbortController():null);
+    var timer=setTimeout(function(){ if(ctrl)ctrl.abort(); },150000);
+    fetch('/command',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({text:t}),signal:ctrl?ctrl.signal:undefined})
+      .then(function(r){return r.json()}).then(function(j){
+        var rep=j.reply||'(no reply)'; typeReply(rep);
+        if(/trouble reaching/i.test(rep)){ setState('error'); } else { speak(rep, j.lang); }
+      })
+      .catch(function(e){
+        typeReply(e&&e.name==='AbortError'?'That took too long — providers seem unreachable. Try again.':'Connection error.');
+        setState('error'); })
+      .finally(function(){ clearTimeout(timer); send.disabled=false; });
+  }
+  form.addEventListener('submit',function(ev){ ev.preventDefault(); runCommand(cmd.value); });
+
+  // ---- wake word: hands-free, continuous Web Speech with fuzzy matching ----
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  var mic=$('mic'), heardEl=$('lastyou');
+  var wakeOn=false, rec=null, awaiting=false, awaitTimer=null, restartT=null, acted={};
+
+  // Levenshtein distance, so Chrome mishears of "nexus" still match.
+  function lev(a,b){ var m=a.length,n=b.length,d=[],i,j;
+    for(i=0;i<=m;i++)d[i]=[i]; for(j=0;j<=n;j++)d[0][j]=j;
+    for(i=1;i<=m;i++)for(j=1;j<=n;j++){ var c=a[i-1]===b[j-1]?0:1;
+      d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+c);} return d[m][n]; }
+  var ALIAS={lexus:1,nexsus:1,nexis:1,neksus:1,nexes:1,nexa:1,necks:1,jervis:1,jarvi:1,nexus:1,jarvis:1};
+  // returns index of the wake word in the word list, or -1
+  function wakeIndex(words){
+    for(var i=0;i<words.length;i++){
+      var w=words[i].replace(/[^a-z]/g,''); if(!w) continue;
+      if(ALIAS[w] || lev(w,'nexus')<=1 || lev(w,'jarvis')<=1) return i;
+      if((w==='next'||w==='neck'||w==='necks'||w==='nex') && i+1<words.length){
+        var nx=words[i+1].replace(/[^a-z]/g,''); if(nx==='us'||nx==='is'||nx==='this') return i+1; }
+    }
+    return -1;
+  }
+  function showHeard(t){ if(heardEl) heardEl.textContent='🎤 '+t; }
+  function cue(){ try{ var u=new SpeechSynthesisUtterance('Yes?'); var v=pickVoice('en'); if(v)u.voice=v;
+      u.rate=1.1; nexusSpeaking=true; u.onend=function(){nexusSpeaking=false;speakDoneAt=Date.now();};
+      window.speechSynthesis.speak(u);}catch(e){} }
+  function heard(text){
+    if(!text) return;
+    if(nexusSpeaking || (Date.now()-speakDoneAt)<600) return;     // ignore NEXUS's own voice
+    if(awaiting){ awaiting=false; clearTimeout(awaitTimer); runCommand(text); return; }
+    var words=text.toLowerCase().split(/\s+/).filter(Boolean);
+    var wi=wakeIndex(words); if(wi<0) return;
+    var after=words.slice(wi+1).join(' ').replace(/^[\s,.:!-]+/,'').trim();
+    if(after.split(/\s+/).filter(Boolean).length>=2){ runCommand(after); }
+    else { awaiting=true; setState('listening'); showHeard('… listening'); cue();
+      clearTimeout(awaitTimer);
+      awaitTimer=setTimeout(function(){ awaiting=false;
+        if(document.body.dataset.state==='listening')setState('idle'); },9000); }
+  }
+  function startRec(){
+    if(!SR) return false;
+    if(rec){ try{rec.onend=null;rec.abort();}catch(e){} }
+    rec=new SR(); rec.lang='en-IN'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
+    rec.onresult=function(e){
+      var interim='', finals=[];
+      for(var i=e.resultIndex;i<e.results.length;i++){
+        var tr=e.results[i][0].transcript;
+        if(e.results[i].isFinal) finals.push(tr); else interim+=tr;
+      }
+      // live feedback so you can SEE it hearing you (and what it mishears)
+      if(!nexusSpeaking){ var live=(finals.join(' ')+' '+interim).trim(); if(live) showHeard(live); }
+      for(var k=0;k<finals.length;k++) heard(finals[k]);
+    };
+    rec.onerror=function(ev){
+      if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
+        wakeOn=false; mic.classList.remove('wake');
+        typeReply('Microphone blocked. Click the mic 🎙 and choose Allow to enable “Hey NEXUS”.'); }
+      // no-speech / aborted / network -> onend restarts us automatically
+    };
+    rec.onend=function(){ if(wakeOn){ clearTimeout(restartT);
+        restartT=setTimeout(function(){ try{rec.start();}catch(e){} },250); } };
+    try{ rec.start(); return true; }catch(e){ return false; }
+  }
+  function wakeOnFn(){ if(!SR){ typeReply('This browser has no speech recognition — open the HUD in Chrome.'); return; }
+    wakeOn=true; mic.classList.add('wake'); mic.title='“Hey NEXUS” is ON — click to stop'; startRec(); }
+  function wakeOffFn(){ wakeOn=false; mic.classList.remove('wake'); mic.title='Click to enable “Hey NEXUS”';
+    if(rec){ try{rec.onend=null;rec.abort();}catch(e){} } if(document.body.dataset.state==='listening')setState('idle'); }
+  mic.addEventListener('click',function(){ if(wakeOn) wakeOffFn(); else wakeOnFn(); });
+  // auto-start (Chrome may need the first mic click to grant permission).
+  setTimeout(function(){ try{ wakeOnFn(); }catch(e){} }, 900);
+})();
+</script>
+</body>
+</html>
