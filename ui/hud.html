@@ -109,6 +109,18 @@
   .ev .t{color:var(--muted);font-family:Consolas,monospace;font-size:10px;margin-right:6px}
   .ev.tool{border-left-color:var(--accent)} .ev.tool b{color:var(--accent)}
   .ev.err{border-left-color:#ff5a5a;color:#ffb3b3}
+  .ev.pro{border-left-color:var(--gold);color:#ffe9bd}
+
+  /* ---------- conversation log (left panel, below vitals) ---------- */
+  .left{display:flex;flex-direction:column;min-height:0}
+  .convo{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-top:2px}
+  .convo::-webkit-scrollbar{width:5px}.convo::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+  .msg{font-size:12px;line-height:1.45;padding:7px 10px;border-radius:10px;max-width:100%;
+       background:rgba(255,255,255,.03)}
+  .msg.user{border-right:2px solid var(--gold);text-align:right;color:#ffe9bd}
+  .msg.nexus{border-left:2px solid var(--accent);color:var(--ink)}
+  .msg .who{display:block;font-size:9px;letter-spacing:2px;text-transform:uppercase;
+            color:var(--muted);margin-bottom:2px}
 
   /* ---------- command bar ---------- */
   .bar{display:flex; align-items:center; gap:12px}
@@ -164,6 +176,8 @@
         <div class="lbl">Battery<b id="t_bat">—</b></div></div>
       <div class="stat"><span>Tools online</span><b id="s_tools">—</b></div>
       <div class="stat"><span>AI engines</span><b id="s_eng">—</b></div>
+      <div class="h" style="margin-top:14px">Conversation</div>
+      <div class="convo" id="convo"></div>
     </div>
 
     <!-- CENTER : reactor -->
@@ -258,6 +272,17 @@
     while(f.childNodes.length>80) f.removeChild(f.lastChild);
   }
 
+  // ---- conversation log (left panel) ----
+  function addConvo(role, text){
+    if(!text) return;
+    var c=$('convo'); if(!c) return;
+    var e=document.createElement('div'); e.className='msg '+(role==='user'?'user':'nexus');
+    e.innerHTML='<span class="who">'+(role==='user'?'You':'Nexus')+'</span>'+esc(text);
+    c.appendChild(e);
+    while(c.childNodes.length>60) c.removeChild(c.firstChild);
+    c.scrollTop=c.scrollHeight;
+  }
+
   // ---- SSE stream ----
   function connect(){
     var es=new EventSource('/stream');
@@ -267,9 +292,14 @@
       else if(d.type==='text'){
         if(d.role==='user'){ $('lastyou').textContent='“'+d.text+'”'; }
         else { typeReply(d.text); }
+        addConvo(d.role, d.text);
       }
       else if(d.type==='tool'){
         addEv('<span class="t">'+hhmm(d.ts)+'</span> <b>'+esc(d.name)+'</b>', 'tool');
+      }
+      else if(d.type==='proactive'){
+        addEv('<span class="t">'+hhmm(d.ts)+'</span> 📣 '+esc(d.data), 'pro');
+        addConvo('nexus', '📣 '+String(d.data||''));
       }
       else if(d.type==='log'){
         var cls=(d.level==='ERROR'||d.level==='WARNING')?'err':'';
@@ -393,7 +423,9 @@
     if(rec){ try{rec.onend=null;rec.abort();}catch(e){} } if(document.body.dataset.state==='listening')setState('idle'); }
   mic.addEventListener('click',function(){ if(wakeOn) wakeOffFn(); else wakeOnFn(); });
   // auto-start (Chrome may need the first mic click to grant permission).
-  setTimeout(function(){ try{ wakeOnFn(); }catch(e){} }, 900);
+  // Skip with ?nomic=1 (kiosk displays, automated tests, mic-less machines).
+  var NOMIC=/[?&]nomic=1/.test(location.search);
+  if(!NOMIC) setTimeout(function(){ try{ wakeOnFn(); }catch(e){} }, 900);
 })();
 </script>
 </body>

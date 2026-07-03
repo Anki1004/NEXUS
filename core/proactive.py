@@ -85,11 +85,17 @@ class ProactiveEngine:
     # Announcing
     # ------------------------------------------------------------------ #
     def announce(self, text: str, lang: str = "en") -> None:
-        """Speak + notify + log + remember. Never raises."""
+        """Speak + notify + log + HUD + remember. Never raises."""
         text = (text or "").strip()
         if not text:
             return
         log.info("Proactive: %s", text)
+        try:
+            from core.hud_link import hud_event
+
+            hud_event("proactive", text)
+        except Exception:
+            pass
         try:
             speaker = ctx.speaker
             # Don't talk over an ongoing exchange; Telegram still gets it.

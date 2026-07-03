@@ -80,6 +80,18 @@ failure degrades gracefully instead of crashing the assistant.
 - **Bilingual to the core** — speak Devanagari Hindi, romanized Hinglish, or English; NEXUS
   detects the language and replies (and speaks) in kind.
 
+## Mission Control HUD
+
+<img src="docs/hud.png" alt="NEXUS Mission Control HUD" width="100%" />
+
+Open `http://127.0.0.1:5000` while NEXUS runs and you get a live JARVIS-style
+mission control: the reactor core changes colour with NEXUS's state
+(listening / thinking / speaking), every tool call and proactive announcement
+streams into the activity feed over SSE, the conversation log fills in real
+time, and the command bar drives the same agentic brain — including hands-free
+*"hey NEXUS"* wake-word support right in the browser (Chrome). Append
+`?nomic=1` for mic-less kiosk displays.
+
 ## How it works
 
 ```
@@ -181,6 +193,19 @@ Subsystems can also be disabled per-run: `--no-hud --no-telegram --no-mobile --n
 - "Volume tees par set karo."
 - "Mummy ko WhatsApp bhejo ki main late ho jaunga."
 - "Bees minute me bank call karne ka reminder lagao."
+
+## Running the tests
+
+The core is covered by a pytest suite (language detection, settings, the TTS
+pipeline, layered memory, self-learning consolidation, the brain's tool loop,
+proactive watchers, and the HUD's API including its CSRF gate):
+
+```powershell
+pip install pytest
+python -m pytest
+```
+
+All tests are hermetic — no network, no audio, no API keys needed.
 
 ## Privacy & security
 

@@ -267,6 +267,8 @@ def run_voice_loop(learn: bool = True) -> int:
     """
     import time as _time
 
+    from core.hud_link import hud_state
+
     build_core(want_voice=True)
     _start_learning(learn)
 
@@ -289,32 +291,39 @@ def run_voice_loop(learn: bool = True) -> int:
         except Exception:  # noqa: BLE001
             print(f"nexus> {text}")
             return False
-        if barge_in:
-            # Give the pipeline a beat to start producing sound, then watch
-            # the mic for the user talking over NEXUS.
-            deadline = _time.time() + 3.0
-            while not speaker.is_busy() and _time.time() < deadline:
-                _time.sleep(0.05)
-            if listener.wait_for_interrupt(speaker.is_busy, max_wait=180):
-                speaker.stop()
-                return True
-        else:
-            speaker.wait_done()
-        return False
+        hud_state("speaking")
+        try:
+            if barge_in:
+                # Give the pipeline a beat to start producing sound, then watch
+                # the mic for the user talking over NEXUS.
+                deadline = _time.time() + 3.0
+                while not speaker.is_busy() and _time.time() < deadline:
+                    _time.sleep(0.05)
+                if listener.wait_for_interrupt(speaker.is_busy, max_wait=180):
+                    speaker.stop()
+                    return True
+            else:
+                speaker.wait_done()
+            return False
+        finally:
+            hud_state("idle")
 
     speak_and_watch(GREETING)
     log.info("Listening for wake word '%s'...", settings.WAKE_WORD)
 
     while True:
         try:
+            hud_state("idle")
             if not listener.wait_for_wake():
                 continue
 
             # --- conversation session: stay engaged until the window ends ---
             timeout = 8.0
             while True:
+                hud_state("listening")
                 text, lang = listener.listen_once(timeout=timeout)
                 if not text:
+                    hud_state("idle")
                     break  # window expired -> back to the wake word
                 if text.lower().strip(" .!?") in _DISMISSALS:
                     speak_and_watch("Okay.", lang)

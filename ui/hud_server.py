@@ -484,15 +484,14 @@ def _build_app():
             except Exception:
                 lang = "en"
 
-            push_text("user", text)
-            push_state("thinking")
+            # brain.handle() itself pushes user text / thinking / reply / idle
+            # to the HUD (core.hud_link), so we don't duplicate them here.
             reply = ctx.brain.handle(text, lang)
             reply = "" if reply is None else str(reply)
-            push_text("nexus", reply)
             # The BROWSER speaks the reply (reliable Web Speech audio) and drives
-            # the 'speaking' -> 'idle' reactor states. Here we only flag an error,
-            # otherwise return to idle as the resting state.
-            push_state("error" if "trouble reaching" in reply.lower() else "idle")
+            # the 'speaking' state client-side. Here we only flag an error.
+            if "trouble reaching" in reply.lower():
+                push_state("error")
             return Response(
                 json.dumps({"reply": reply, "lang": lang}),
                 mimetype="application/json",

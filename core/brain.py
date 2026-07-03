@@ -10,6 +10,7 @@ returned and both turns are persisted to memory.
 from __future__ import annotations
 
 from core.logger import get_logger
+from core.hud_link import hud_state, hud_text, hud_tool
 
 _MAX_ITERS = 5
 
@@ -84,6 +85,9 @@ class Brain:
         if not user_text:
             return ""
 
+        hud_text("user", user_text)
+        hud_state("thinking")
+
         messages = self._build_messages(user_text, language)
         specs = []
         try:
@@ -127,6 +131,7 @@ class Brain:
                     name = tc.get("name", "")
                     args = tc.get("arguments", {}) or {}
                     self.log.info("Tool call: %s(%s)", name, args)
+                    hud_tool(name, args)
                     result = self.registry.call(name, args)
                     if result and not str(result).lower().startswith("error"):
                         tool_outputs.append(str(result))
@@ -164,6 +169,8 @@ class Brain:
         except Exception as e:  # noqa: BLE001
             self.log.warning("Could not persist turn: %s", e)
 
+        hud_text("nexus", final_text)
+        hud_state("idle")
         return final_text
 
     # ------------------------------------------------------------------ #
