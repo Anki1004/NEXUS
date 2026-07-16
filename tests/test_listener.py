@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.listener import _edit_distance, matches_wake
+from core.listener import _edit_distance, matches_wake, split_wake_command
 
 
 class TestEditDistance:
@@ -61,3 +61,24 @@ class TestMatchesWake:
     def test_custom_wake_word_near_miss(self):
         # no built-in variants for custom words, but ED<=1 still applies
         assert matches_wake("computor", "computer") is True
+
+
+class TestSplitWakeCommand:
+    def test_wake_plus_command(self):
+        assert split_wake_command("nexus open chrome", "nexus") == "open chrome"
+
+    def test_hey_variant_plus_command(self):
+        assert split_wake_command("hey nexus what's the time", "nexus") == "what's the time"
+
+    def test_mis_hearing_plus_command(self):
+        assert split_wake_command("nexis chrome kholo", "nexus") == "chrome kholo"
+
+    def test_bare_wake_returns_empty(self):
+        assert split_wake_command("nexus", "nexus") == ""
+        assert split_wake_command("Nexus.", "nexus") == ""
+
+    def test_no_wake_returns_none(self):
+        assert split_wake_command("open chrome", "nexus") is None
+
+    def test_punctuation_stripped(self):
+        assert split_wake_command("Nexus, open Chrome!", "nexus") == "open Chrome"

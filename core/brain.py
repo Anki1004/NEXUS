@@ -150,7 +150,11 @@ class Brain:
                 final_text = response.get("content") or ""
         except Exception as e:  # noqa: BLE001
             self.log.error("Brain.handle failed: %s", e)
-            final_text = "Sorry, something went wrong while I was thinking."
+            final_text = (
+                "माफ़ कीजिए, सोचते समय कुछ गड़बड़ हो गई।"
+                if language == "hi"
+                else "Sorry, something went wrong while I was thinking."
+            )
 
         # If the model's final summarizing turn came back empty (some providers do
         # this after tool results), fall back to the actual tool output(s) so the
@@ -160,7 +164,7 @@ class Brain:
             if tool_outputs:
                 final_text = tool_outputs[-1] if len(tool_outputs) == 1 else " ".join(tool_outputs)
             else:
-                final_text = "Done."
+                final_text = "हो गया।" if language == "hi" else "Done."
 
         # Persist conversation.
         try:
@@ -228,11 +232,29 @@ class Brain:
         except Exception:
             pass
 
-        # Hint the current language explicitly.
+        # Hint the current language explicitly. REPLY_LANG can force the
+        # reply language regardless of what the user spoke (auto|hi|en).
         lang_name = "Hindi" if language == "hi" else "English"
-        messages.append(
-            {"role": "system", "content": f"The user's current language is {lang_name}."}
-        )
+        try:
+            from config.settings import settings as _settings
+            reply_pref = (getattr(_settings, "REPLY_LANG", "auto") or "auto").lower()
+        except Exception:
+            reply_pref = "auto"
+        if reply_pref == "hi":
+            lang_hint = (
+                f"The user's current language is {lang_name}. "
+                "IMPORTANT: ALWAYS reply in Hindi (Devanagari script), "
+                "regardless of the language the user used."
+            )
+        elif reply_pref == "en":
+            lang_hint = (
+                f"The user's current language is {lang_name}. "
+                "IMPORTANT: ALWAYS reply in English, regardless of the "
+                "language the user used."
+            )
+        else:
+            lang_hint = f"The user's current language is {lang_name}."
+        messages.append({"role": "system", "content": lang_hint})
 
         # Recent conversation history (last ~8 turns).
         try:

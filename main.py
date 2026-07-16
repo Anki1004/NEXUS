@@ -323,9 +323,16 @@ def run_voice_loop(learn: bool = True) -> int:
 
             # --- conversation session: stay engaged until the window ends ---
             timeout = 8.0
+            # "nexus open chrome" in one breath: the listener may have already
+            # captured the command together with the wake word.
+            pending = listener.take_pending_utterance()
             while True:
                 hud_state("listening")
-                text, lang = listener.listen_once(timeout=timeout)
+                if pending:
+                    text, lang = pending
+                    pending = None
+                else:
+                    text, lang = listener.listen_once(timeout=timeout)
                 if not text:
                     hud_state("idle")
                     break  # window expired -> back to the wake word
@@ -340,7 +347,11 @@ def run_voice_loop(learn: bool = True) -> int:
                     except Exception:  # noqa: BLE001
                         pass
                 reply = ctx.brain.handle(text, lang)
-                interrupted = speak_and_watch(reply, lang)
+                # Voice must follow the language the reply is actually IN
+                # (REPLY_LANG may force Hindi even for English questions, and
+                # the model can legitimately answer in the other language).
+                reply_lang = detect_language(reply) if reply else lang
+                interrupted = speak_and_watch(reply, reply_lang)
 
                 if interrupted:
                     # User is already talking - capture it right away.

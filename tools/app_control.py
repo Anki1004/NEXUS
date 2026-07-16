@@ -96,6 +96,49 @@ def _matching_processes(name: str):
     return matches
 
 
+# Known browsers: launch the real exe directly with --new-window so "open
+# chrome" reliably opens a fresh window even when the browser is already
+# running (with any number of profiles), instead of depending on AppOpener's
+# fuzzy match doing the right thing.
+_BROWSER_PATHS = {
+    "chrome": (
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+    ),
+    "edge": (
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ),
+    "brave": (
+        r"C:\Program Files\BraveSoftware\Brave-Browser\Applicationrave.exe",
+        r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Applicationrave.exe",
+    ),
+    "firefox": (
+        r"C:\Program Files\Mozilla Firefoxirefox.exe",
+        r"C:\Program Files (x86)\Mozilla Firefoxirefox.exe",
+    ),
+}
+_BROWSER_ALIASES = {
+    "google chrome": "chrome", "chrome browser": "chrome", "krome": "chrome",
+    "microsoft edge": "edge", "mozilla firefox": "firefox",
+    "brave browser": "brave",
+}
+
+
+def _open_browser_direct(name: str) -> bool:
+    key = _BROWSER_ALIASES.get(name.lower(), name.lower())
+    for raw in _BROWSER_PATHS.get(key, ()):
+        path = os.path.expandvars(raw)
+        try:
+            if os.path.isfile(path):
+                subprocess.Popen([path, "--new-window"], shell=False)
+                return True
+        except Exception as e:
+            log.debug("direct browser launch failed for %s: %s", path, e)
+    return False
+
+
 def _launch_fallback(name: str) -> bool:
     """Launch an app without AppOpener. Returns True if a launch was attempted.
 
@@ -203,6 +246,11 @@ def open_app(name):
         app = _clean(name)
         if not app:
             return "Which application should I open?"
+
+        # Browsers first: exact exe + --new-window works even when the app
+        # is already running with multiple profiles.
+        if _open_browser_direct(app):
+            return f"Opening {app}."
 
         if _HAS_APPOPENER and _appopener_open is not None:
             try:

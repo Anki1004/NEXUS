@@ -299,14 +299,22 @@ def _announce(item: dict) -> None:
     kind = item.get("kind", "reminder")
     label = (item.get("label") or "").strip()
     text = (item.get("text") or "").strip()
+    from core.language import detect_language
+    lang = detect_language(text or label or "")
     if kind == "timer":
-        spoken = f"Timer{(' for ' + label) if label else ''} is up."
+        if lang == "hi":
+            spoken = f"टाइमर{(' — ' + label) if label else ''} पूरा हो गया।"
+        else:
+            spoken = f"Timer{(' for ' + label) if label else ''} is up."
     else:
-        spoken = f"Reminder: {text}" if text else "You have a reminder."
+        if lang == "hi":
+            spoken = f"रिमाइंडर: {text}" if text else "आपका एक रिमाइंडर है।"
+        else:
+            spoken = f"Reminder: {text}" if text else "You have a reminder."
 
     try:
         if ctx.speaker is not None:
-            ctx.speaker.say(spoken, language="en", blocking=False)
+            ctx.speaker.say(spoken, language=lang, blocking=False)
     except Exception as e:
         log.error("speaker.say failed for due item: %s", e)
     try:

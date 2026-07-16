@@ -93,6 +93,34 @@ def matches_wake(text: str, wake: str) -> bool:
     return False
 
 
+def split_wake_command(text: str, wake: str) -> str | None:
+    """If ``text`` contains the wake word, return everything AFTER it.
+
+    Lets "nexus open chrome" wake AND carry the command in one breath.
+    Returns None when the wake word isn't present, '' when it is present
+    but nothing follows it.
+    """
+    if not text or not matches_wake(text, wake):
+        return None
+    cleaned = text
+    for ch in "!?,.;:।":
+        cleaned = cleaned.replace(ch, " ")
+    tokens = cleaned.split()
+    lower = [t.lower() for t in tokens]
+    variants = set(_WAKE_BUILTIN_VARIANTS.get((wake or "").lower(), ())) | {(wake or "").lower()}
+    hit = -1
+    # find the LAST token that belongs to the wake word (handles "hey nexus")
+    for i, tok in enumerate(lower):
+        for v in variants:
+            parts = v.split()
+            if tok == parts[-1] or (len(tok) >= 4 and " " not in v and _edit_distance(tok, v) <= 1):
+                hit = i
+                break
+    if hit < 0:
+        return ""
+    return " ".join(tokens[hit + 1:]).strip()
+
+
 # Barge-in: how loud (vs the floor measured while NEXUS speaks) and for how
 # long the user must talk before we cut the TTS. Conservative on purpose so
 # speaker echo doesn't self-interrupt.
@@ -113,6 +141,14 @@ class Listener:
         self._oww = None
         self._oww_failed = False
         self._noise_floor = _RMS_FLOOR_MIN
+        # Command spoken in the same breath as the wake word
+        # ("nexus open chrome") — picked up by main's voice loop.
+        self._pending_utterance: tuple[str, str] | None = None
+
+    def take_pending_utterance(self) -> tuple[str, str] | None:
+        """Return and clear a command captured together with the wake word."""
+        pending, self._pending_utterance = self._pending_utterance, None
+        return pending
 
     # ------------------------------------------------------------------ #
     # One utterance
@@ -247,9 +283,16 @@ class Listener:
         wake = (self.settings.WAKE_WORD or "nexus").lower()
         self.log.info('Listening for wake word "%s"...', wake)
         while True:
-            text, _ = self.listen_once(timeout=6)
+            text, lang = self.listen_once(timeout=6)
             if text and matches_wake(text, wake):
-                self.log.info("Wake word detected.")
+                # "nexus open chrome" in one breath: keep the command part so
+                # the voice loop can run it without asking again.
+                command = split_wake_command(text, wake)
+                if command and len(command) >= 3:
+                    self._pending_utterance = (command, lang)
+                    self.log.info("Wake word + command detected: %r", command)
+                else:
+                    self.log.info("Wake word detected.")
                 return True
             if text:
                 self.log.debug("Not the wake word: %r", text)
@@ -325,6 +368,11 @@ class Listener:
         elapsed = 0.0
         grace = 0.0
         calib: list[float] = []
+        # Rolling pre-roll: keep the last ~0.4s BEFORE the energy threshold
+        # trips, so the first (quieter) syllable — the "Ne-" of "Nexus..." —
+        # is never clipped off the recording.
+        preroll: list = []
+        preroll_blocks = 8
 
         try:
             with sd.InputStream(
@@ -343,6 +391,9 @@ class Listener:
                     # so thresholds adapt to fans/AC/quiet rooms automatically.
                     if not started and elapsed <= 0.4:
                         calib.append(rms)
+                        preroll.append(chunk.copy())
+                        if len(preroll) > preroll_blocks:
+                            preroll.pop(0)
                         grace += _BLOCK
                         continue
                     if calib:
@@ -356,9 +407,15 @@ class Listener:
 
                     if not started:
                         grace += _BLOCK
+                        preroll.append(chunk.copy())
+                        if len(preroll) > preroll_blocks:
+                            preroll.pop(0)
                         if rms >= start_thr:
                             started = True
-                            frames.append(chunk.copy())
+                            # include the pre-roll so the leading syllable
+                            # (already in the buffer) isn't lost
+                            frames.extend(preroll)
+                            preroll = []
                         elif grace >= max(timeout, _START_GRACE):
                             return None  # no speech began
                         continue
