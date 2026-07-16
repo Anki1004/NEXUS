@@ -56,6 +56,7 @@ _TOOL_MODULES = [
     "briefing",
     "aerolink_coder",
     "screen_actions",
+    "mcp_client",
 ]
 
 loaded: list[str] = []

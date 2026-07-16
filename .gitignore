@@ -48,3 +48,6 @@ Thumbs.db
 
 # Junk files
 =0.40.0
+
+# MCP server config (may contain server env/keys)
+mcp_servers.json

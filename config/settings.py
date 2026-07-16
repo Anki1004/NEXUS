@@ -125,6 +125,10 @@ class Settings:
         # Pretrained openWakeWord model: hey_jarvis / alexa / hey_mycroft ...
         self.OPENWAKEWORD_MODEL = self._s("OPENWAKEWORD_MODEL", "hey_jarvis")
         self.WAKEWORD_THRESHOLD = self._f("WAKEWORD_THRESHOLD", 0.5)
+        # MCP (Model Context Protocol): connect external tool servers declared
+        # in mcp_servers.json and expose their tools to the LLM.
+        self.MCP_ENABLED = self._b("MCP_ENABLED", True)
+        self.MCP_CONFIG = self._s("MCP_CONFIG", "")
         # Fast agent: answer purely-conversational, no-tool queries with one
         # quick call (no tool specs, no agentic loop). Set false to always use
         # the full agent.
