@@ -35,6 +35,64 @@ _RMS_KEEP_MULT = 1.8    # ... and stay above floor * this to keep recording
 
 _OWW_CHUNK = 1280        # 80 ms int16 frames expected by openWakeWord
 
+# Transcribe-path wake matching: whisper often mis-hears a short, bare wake
+# word, so accept common variants and near-misses instead of only the exact
+# substring. Matching is token-level so e.g. "annexes" can never wake "nexus".
+_WAKE_BUILTIN_VARIANTS = {
+    "nexus": [
+        "nexus", "nexis", "nexes", "nexas", "neksus", "nexsus", "nexuss",
+        "next us", "necks us", "hey nexus", "नेक्सस",
+    ],
+}
+
+
+def _edit_distance(a: str, b: str) -> int:
+    """Tiny Levenshtein for near-miss wake matching (no extra deps)."""
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > 2:
+        return 3
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def matches_wake(text: str, wake: str) -> bool:
+    """True if transcribed ``text`` should count as the wake word ``wake``."""
+    if not text:
+        return False
+    wake = (wake or "").lower().strip()
+    if not wake:
+        return False
+    for ch in "!?,.;:।":  # strip punctuation incl. Devanagari danda
+        text = text.replace(ch, " ")
+    tokens = text.lower().split()
+    if not tokens:
+        return False
+    joined = " " + " ".join(tokens) + " "
+    variants = set(_WAKE_BUILTIN_VARIANTS.get(wake, ())) | {wake}
+    for v in variants:
+        if " " in v:
+            # multi-word variant: whole-word phrase match
+            if " " + v + " " in joined:
+                return True
+        elif v in tokens:
+            return True
+    # near-miss: any reasonably long token within edit distance 1 of a
+    # single-word variant ("nexos", "nexus," already normalized, etc.)
+    for v in variants:
+        if " " in v or len(v) < 4:
+            continue
+        for tok in tokens:
+            if len(tok) >= 4 and _edit_distance(tok, v) <= 1:
+                return True
+    return False
+
+
 # Barge-in: how loud (vs the floor measured while NEXUS speaks) and for how
 # long the user must talk before we cut the TTS. Conservative on purpose so
 # speaker echo doesn't self-interrupt.
@@ -85,15 +143,43 @@ class Listener:
     def wait_for_wake(self) -> bool:
         """Block until the wake word is detected. Returns True on detect."""
         engine = (getattr(self.settings, "WAKEWORD_ENGINE", "auto") or "auto").lower()
+        detected = False
         if engine in ("auto", "openwakeword"):
             oww = self._load_oww()
             if oww is not None:
-                return self._wait_for_wake_oww(oww)
-            if engine == "openwakeword":
-                self.log.warning(
-                    "openWakeWord requested but unavailable; using transcribe fallback."
-                )
-        return self._wait_for_wake_transcribe()
+                detected = self._wait_for_wake_oww(oww)
+            else:
+                if engine == "openwakeword":
+                    self.log.warning(
+                        "openWakeWord requested but unavailable; using transcribe fallback."
+                    )
+                detected = self._wait_for_wake_transcribe()
+        else:
+            detected = self._wait_for_wake_transcribe()
+        if detected:
+            self._play_wake_chime()
+        return detected
+
+    def _play_wake_chime(self) -> None:
+        """Short rising two-tone chime so you know NEXUS is now listening."""
+        if not getattr(self.settings, "WAKE_CHIME", True):
+            return
+        try:
+            import numpy as np
+            import sounddevice as sd
+
+            sr = 44100
+
+            def tone(freq: float, dur: float):
+                t = np.linspace(0, dur, int(sr * dur), endpoint=False)
+                env = np.minimum(1.0, np.minimum(t / 0.01, (dur - t) / 0.05))
+                return 0.22 * env * np.sin(2 * np.pi * freq * t)
+
+            wavef = np.concatenate([tone(660, 0.09), tone(990, 0.12)]).astype("float32")
+            sd.play(wavef, sr)
+            sd.wait()
+        except Exception as e:  # noqa: BLE001
+            self.log.debug("Wake chime skipped: %s", e)
 
     def _load_oww(self):
         if self._oww is not None or self._oww_failed:
@@ -152,16 +238,24 @@ class Listener:
             return self._wait_for_wake_transcribe()
 
     def _wait_for_wake_transcribe(self) -> bool:
-        """Legacy fallback: transcribe utterances until one contains the word."""
+        """Transcribe-and-match loop: wakes on WAKE_WORD (e.g. just say "nexus").
+
+        Uses fuzzy, token-level matching (see ``matches_wake``) so whisper
+        mis-hearings like "nexis" / "next us" still wake NEXUS, while words
+        that merely contain the letters (e.g. "annexes") never do.
+        """
         wake = (self.settings.WAKE_WORD or "nexus").lower()
+        self.log.info('Listening for wake word "%s"...', wake)
         while True:
-            text, _ = self.listen_once(timeout=8)
-            if text and wake in text.lower():
+            text, _ = self.listen_once(timeout=6)
+            if text and matches_wake(text, wake):
                 self.log.info("Wake word detected.")
                 return True
-            # If the mic/deps are dead, listen_once returns None continuously;
-            # avoid a hot loop.
-            if text is None:
+            if text:
+                self.log.debug("Not the wake word: %r", text)
+            else:
+                # If the mic/deps are dead, listen_once returns None
+                # continuously; avoid a hot loop.
                 time.sleep(0.3)
 
     # ------------------------------------------------------------------ #
@@ -363,6 +457,23 @@ class Listener:
                 return "".join(seg.text for seg in segments).strip()
             except Exception as e:  # noqa: BLE001
                 self.log.warning("Whisper transcription failed: %s", e)
+                # A CUDA device can be visible while its runtime libraries
+                # (cuBLAS/cuDNN) are missing — retry once on CPU and stick
+                # with CPU for the rest of the session.
+                if self._device and self._device[0] == "cuda" and any(
+                    k in str(e).lower() for k in ("cublas", "cudnn", "cuda")
+                ):
+                    self.log.info("Retrying whisper on CPU (CUDA runtime libs missing).")
+                    self._device = ("cpu", "int8")
+                    self._whisper = None
+                    self._whisper_failed = False
+                    model = self._load_whisper()
+                    if model is not None:
+                        try:
+                            segments, _info = model.transcribe(wav_path, beam_size=1)
+                            return "".join(seg.text for seg in segments).strip()
+                        except Exception as e2:  # noqa: BLE001
+                            self.log.warning("Whisper CPU retry failed: %s", e2)
 
         # Fallback: SpeechRecognition + Google (only when whisper is unavailable).
         try:

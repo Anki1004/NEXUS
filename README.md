@@ -40,8 +40,9 @@ failure degrades gracefully instead of crashing the assistant.
 ## Features
 
 ### 🎙️ Real-time voice pipeline
-- **Neural wake word** — *"hey jarvis"* via [openWakeWord](https://github.com/dscripka/openWakeWord)
-  (onnx, near-zero CPU), with a transcribe-and-match fallback.
+- **Wake word** — just say *"Nexus"* (local STT + fuzzy matching, `WAKEWORD_ENGINE=transcribe`),
+  or use the neural *"hey jarvis"* detector via [openWakeWord](https://github.com/dscripka/openWakeWord)
+  (onnx, near-zero CPU). A short chime confirms NEXUS is listening.
 - **Barge-in** — interrupt NEXUS just by speaking; speech cuts within ~50 ms.
 - **Conversation window** — after each reply NEXUS keeps listening for a few seconds, so
   follow-ups don't need the wake word again. Say *"bas"* / *"thank you"* to end.
@@ -52,8 +53,8 @@ failure degrades gracefully instead of crashing the assistant.
 
 ### 🧠 Agentic brain
 - **Multi-provider LLM router** with automatic failover and round-robin key rotation:
-  Anthropic, Groq, Gemini, Cerebras, OpenRouter, GitHub Models, NVIDIA NIM, and local Ollama.
-  One working key is enough.
+  Anthropic, Groq, Gemini, GLM (Zhipu/Z.ai), Cerebras, OpenRouter, GitHub Models, NVIDIA NIM,
+  and local Ollama. One working key is enough.
 - **Tool-calling loop** — the brain keeps calling tools until the task is done, and only the
   tools relevant to your request are offered per call (fast + provider-friendly).
 - **150+ tools across 34 modules** — system & app control, file ops, desktop automation,

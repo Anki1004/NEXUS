@@ -53,6 +53,12 @@ class Settings:
         self.OPENROUTER_API_KEY = self._s("OPENROUTER_API_KEY")
         self.OPENROUTER_MODEL = self._s("OPENROUTER_MODEL")
         self.CEREBRAS_API_KEY = self._s("CEREBRAS_API_KEY")
+        self.GLM_MODEL = self._s("GLM_MODEL")
+        # Global (z.ai) endpoint by default; set to https://open.bigmodel.cn/api/paas/v4
+        # for the China endpoint instead.
+        self.GLM_BASE_URL = self._s("GLM_BASE_URL", "https://api.z.ai/api/paas/v4") or (
+            "https://api.z.ai/api/paas/v4"
+        )
         self.NVIDIA_MODEL_COMPLEX = self._s("NVIDIA_MODEL_COMPLEX")
         self.NVIDIA_MODEL_NORMAL = self._s("NVIDIA_MODEL_NORMAL")
         self.NVIDIA_MODEL_VISION = self._s("NVIDIA_MODEL_VISION")
@@ -75,6 +81,7 @@ class Settings:
         # the plural contract name and the singular legacy name.
         self.GROQ_API_KEYS = self._csv("GROQ_API_KEYS", "GROQ_API_KEY")
         self.GEMINI_API_KEYS = self._csv("GEMINI_API_KEYS", "GEMINI_API_KEY")
+        self.GLM_API_KEYS = self._csv("GLM_API_KEYS", "GLM_API_KEY")
         self.NVIDIA_KEYS_COMPLEX = self._csv("NVIDIA_API_KEYS_COMPLEX")
         self.NVIDIA_KEYS_NORMAL = self._csv("NVIDIA_API_KEYS_NORMAL")
         self.NVIDIA_KEYS_VISION = self._csv("NVIDIA_API_KEYS_VISION")
@@ -113,6 +120,9 @@ class Settings:
         # Pretrained openWakeWord model: hey_jarvis / alexa / hey_mycroft ...
         self.OPENWAKEWORD_MODEL = self._s("OPENWAKEWORD_MODEL", "hey_jarvis")
         self.WAKEWORD_THRESHOLD = self._f("WAKEWORD_THRESHOLD", 0.5)
+        # Short rising chime right after the wake word is detected, so you
+        # know NEXUS is listening before you speak the command.
+        self.WAKE_CHIME = self._b("WAKE_CHIME", True)
         # Interrupt NEXUS mid-sentence by speaking over it.
         self.BARGE_IN = self._b("BARGE_IN", True)
         # After a reply, keep listening this many seconds for a follow-up
