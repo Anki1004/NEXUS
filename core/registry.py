@@ -35,6 +35,7 @@ _CORE_TOOLS = [
     "generate_image_chatgpt", "edit_image_chatgpt", "webcam_photo",
     "power_control", "security_mode", "unlock_pc", "list_processes",
     "free_up_ram", "analyze_data", "translate_doc", "review_code", "screen_help",
+    "teach_routine", "run_routine", "list_routines", "morning_briefing",
 ]
 
 # Words too generic to help match a tool.

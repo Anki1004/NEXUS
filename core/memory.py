@@ -212,6 +212,23 @@ class Memory:
                     return str(v)
         return None
 
+    def relevant_context(self, query: str, k: int = 6) -> str:
+        """Top-k stored facts relevant to ``query`` (token overlap), joined
+        into one compact string for prompt injection. '' when nothing scores."""
+        if not query:
+            return ""
+        q_tokens = self._tokens(query)
+        if not q_tokens:
+            return ""
+        scored: list[tuple[int, str]] = []
+        with self._lock:
+            for key, val in self._facts.items():
+                score = len(q_tokens & self._tokens(f"{key} {val}"))
+                if score > 0:
+                    scored.append((score, f"{key}: {val}"))
+        scored.sort(key=lambda t: -t[0])
+        return " | ".join(s for _, s in scored[:k])
+
     def all_facts(self) -> dict:
         with self._lock:
             return dict(self._facts)

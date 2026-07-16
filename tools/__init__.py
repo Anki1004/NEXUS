@@ -52,6 +52,8 @@ _TOOL_MODULES = [
     "creator",
     "contacts_tools",
     "code_agent",
+    "routines",
+    "briefing",
 ]
 
 loaded: list[str] = []

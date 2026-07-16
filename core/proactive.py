@@ -257,7 +257,35 @@ class ProactiveEngine:
                 return
             self._state["last_briefing_date"] = today
         self._save_state()
-        self.announce(self._build_briefing(now))
+        text = self._build_briefing(now)
+        text, lang = self._localize_briefing(text)
+        self.announce(text, lang)
+
+    def _localize_briefing(self, text: str) -> tuple:
+        """Translate the briefing to natural spoken Hindi when REPLY_LANG=hi.
+
+        Fail-soft: any problem returns the original English text.
+        """
+        try:
+            if (getattr(self.settings, "REPLY_LANG", "auto") or "auto").lower() != "hi":
+                return text, "en"
+            from core.context import ctx
+            router = getattr(ctx, "router", None)
+            if router is None:
+                return text, "en"
+            resp = router.chat([
+                {"role": "system",
+                 "content": ("Translate the user's text into natural, spoken "
+                             "Hindi (Devanagari). Keep numbers and times as "
+                             "digits. Return ONLY the translation.")},
+                {"role": "user", "content": text},
+            ])
+            out = (resp.get("content") or "").strip() if isinstance(resp, dict) else ""
+            if out:
+                return out, "hi"
+        except Exception as e:  # noqa: BLE001
+            log.debug("Briefing translation skipped: %s", e)
+        return text, "en"
 
     def _build_briefing(self, now: datetime) -> str:
         parts = [f"Good morning, sir. It's {now.strftime('%A, %d %B')}."]

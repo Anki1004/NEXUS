@@ -330,7 +330,7 @@ def webcam_photo():
         "Read and return the text currently visible on the screen. Uses fast "
         "Tesseract OCR when available, and automatically falls back to the "
         "vision AI model otherwise. Useful for reading on-screen content aloud "
-        "or extracting text."
+        "or extracting text ('screen padho', 'screen pe kya likha hai')."
     ),
     parameters={"type": "object", "properties": {}, "required": []},
 )
@@ -368,7 +368,9 @@ def read_screen_text():
     description=(
         "Look at the current screen and describe what is shown, or answer a "
         "question about it. Takes a screenshot and asks the vision AI model. "
-        "Use this for 'what's on my screen', 'what does this error say', etc."
+        "Use this for 'what's on my screen', 'what does this error say', "
+        "'screen dekho', 'meri screen pe kya hai', 'ye error kya hai', etc. "
+        "Answer in the user's language."
     ),
     parameters={
         "type": "object",

@@ -20,6 +20,11 @@ _SYSTEM_PROMPT = (
     "apps, send WhatsApp messages, check weather, take screenshots and more by "
     "calling the available tools. Always prefer calling a tool over guessing when "
     "an action is requested.\n\n"
+    "ROUTINES: When the user DESCRIBES a trigger phrase with steps "
+    "('jab main bolun X to A karo aur B karo', 'when I say X do A and B'), "
+    "call teach_routine to SAVE it - do NOT execute the steps right away. "
+    "When the user later says a taught trigger phrase, call run_routine. For "
+    "'aaj ka update' / 'briefing sunao' style requests, call morning_briefing.\n\n"
     "LANGUAGE: Reply in the SAME language the user used. If they wrote Hindi in "
     "Devanagari, reply in Devanagari; if they wrote romanized Hindi (Hinglish), "
     "reply in romanized Hindi; otherwise reply in English.\n\n"
@@ -228,6 +233,17 @@ class Brain:
                         "content": "Summaries of recent sessions: "
                                    + " / ".join(episodes),
                     }
+                )
+        except Exception:
+            pass
+
+        # Memory facts relevant to THIS query (ranked, not just first-30).
+        try:
+            rel = self.memory.relevant_context(user_text, k=6)
+            if rel:
+                messages.append(
+                    {"role": "system",
+                     "content": "Possibly relevant remembered facts: " + rel}
                 )
         except Exception:
             pass
