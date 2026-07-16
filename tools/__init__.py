@@ -56,6 +56,9 @@ _TOOL_MODULES = [
     "briefing",
     "aerolink_coder",
     "screen_actions",
+    "swarm",
+    "self_improve",
+    "monitors",
     "mcp_client",
 ]
 

@@ -132,6 +132,15 @@ def start_subsystems(args) -> None:
         except Exception as e:  # noqa: BLE001
             log.warning("Mobile server not started: %s", e)
 
+    # --- Discord bridge (another 'body' — dormant unless a token is set) -----
+    if not getattr(args, "no_discord", False):
+        try:
+            from integrations.discord_bot import start_discord
+
+            log.info(start_discord())
+        except Exception as e:  # noqa: BLE001
+            log.warning("Discord bridge not started: %s", e)
+
     # --- Proactive engine (battery / gmail / briefing / idle watchers) ------
     if not args.no_proactive and getattr(settings, "PROACTIVE", True):
         try:
@@ -379,6 +388,7 @@ def parse_args(argv=None):
                    help="keyboard text mode (no mic/tts loop)")
     p.add_argument("--no-telegram", action="store_true", help="don't start Telegram bot")
     p.add_argument("--no-mobile", action="store_true", help="don't start mobile server")
+    p.add_argument("--no-discord", action="store_true", help="don't start the Discord bridge")
     p.add_argument("--no-proactive", action="store_true",
                    help="don't start the proactive watchers (battery/gmail/briefing)")
     p.add_argument("--selftest", action="store_true",

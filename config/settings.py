@@ -125,6 +125,10 @@ class Settings:
         # Pretrained openWakeWord model: hey_jarvis / alexa / hey_mycroft ...
         self.OPENWAKEWORD_MODEL = self._s("OPENWAKEWORD_MODEL", "hey_jarvis")
         self.WAKEWORD_THRESHOLD = self._f("WAKEWORD_THRESHOLD", 0.5)
+        # Discord bridge (optional; needs discord.py + this token).
+        self.DISCORD_BOT_TOKEN = self._s("DISCORD_BOT_TOKEN")
+        # Autonomous monitors (folder/time watchers that run actions).
+        self.MONITORS_ENABLED = self._b("MONITORS_ENABLED", True)
         # MCP (Model Context Protocol): connect external tool servers declared
         # in mcp_servers.json and expose their tools to the LLM.
         self.MCP_ENABLED = self._b("MCP_ENABLED", True)

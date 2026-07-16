@@ -28,3 +28,21 @@ just logs a warning; NEXUS keeps running.
 
 Toggle with `MCP_ENABLED` in `.env`; point at a different config with
 `MCP_CONFIG=/path/to/config.json`.
+
+## Environment control (lights / AC / devices)
+
+"Ultron controlling the surroundings" needs no new NEXUS code — it's just an
+MCP server. Add a smart-home MCP server (e.g. Home Assistant's MCP server) to
+`mcp_servers.json`:
+
+```json
+"homeassistant": {
+  "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-home-assistant"],
+  "env": { "HA_URL": "http://homeassistant.local:8123", "HA_TOKEN": "..." }
+}
+```
+
+Restart NEXUS and its device tools appear as `mcp__homeassistant__*` — then
+"lights band karo" / "AC 24 pe set karo" just work. Same pattern for any
+device that ships an MCP server.

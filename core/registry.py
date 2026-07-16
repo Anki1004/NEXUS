@@ -38,7 +38,8 @@ _CORE_TOOLS = [
     "teach_routine", "run_routine", "list_routines", "morning_briefing",
     "repo_task", "list_known_facts", "forget_fact",
     "set_timer", "set_reminder", "list_reminders", "cancel_reminder",
-    "click_text",
+    "click_text", "parallel_tasks", "self_review", "propose_self_fix",
+    "add_monitor", "list_monitors", "remove_monitor",
 ]
 
 # Words too generic to help match a tool.
