@@ -140,6 +140,8 @@ class Listener:
         self._device = None  # 'cuda' or 'cpu', resolved lazily
         self._oww = None
         self._oww_failed = False
+        self._custom_wake = None
+        self._custom_wake_failed = False
         self._noise_floor = _RMS_FLOOR_MIN
         # Command spoken in the same breath as the wake word
         # ("nexus open chrome") — picked up by main's voice loop.
@@ -177,10 +179,27 @@ class Listener:
     # Wake word
     # ------------------------------------------------------------------ #
     def wait_for_wake(self) -> bool:
-        """Block until the wake word is detected. Returns True on detect."""
+        """Block until the wake word is detected. Returns True on detect.
+
+        Engines: 'custom' = the locally trained "nexus" neural model
+        (data/wake_nexus.npz, near-zero CPU); 'openwakeword' = pretrained
+        "hey jarvis"; 'transcribe' = STT + fuzzy match. 'auto' prefers
+        custom -> openwakeword -> transcribe.
+        """
         engine = (getattr(self.settings, "WAKEWORD_ENGINE", "auto") or "auto").lower()
         detected = False
-        if engine in ("auto", "openwakeword"):
+        if engine in ("auto", "custom"):
+            custom = self._load_custom_wake()
+            if custom is not None:
+                detected = self._wait_for_wake_custom(custom)
+                if detected:
+                    self._play_wake_chime()
+                return detected
+            if engine == "custom":
+                self.log.warning(
+                    "Custom wake model unavailable; falling back."
+                )
+        if engine in ("auto", "openwakeword", "custom"):
             oww = self._load_oww()
             if oww is not None:
                 detected = self._wait_for_wake_oww(oww)
@@ -195,6 +214,87 @@ class Listener:
         if detected:
             self._play_wake_chime()
         return detected
+
+    # ------------------------------------------------------------------ #
+    # Custom neural wake word ("nexus", trained in wakeword/train.py)
+    # ------------------------------------------------------------------ #
+    def _load_custom_wake(self):
+        """Lazy-load the numpy MLP + openWakeWord feature extractor."""
+        if self._custom_wake is not None or self._custom_wake_failed:
+            return self._custom_wake
+        try:
+            import numpy as np
+
+            from openwakeword.utils import AudioFeatures
+
+            path = getattr(self.settings, "CUSTOM_WAKE_MODEL", "") or os.path.join(
+                str(self.settings.DATA_DIR), "wake_nexus.npz"
+            )
+            if not os.path.isfile(path):
+                self._custom_wake_failed = True
+                return None
+            m = np.load(path)
+            self._custom_wake = {
+                "w1": m["w1"], "b1": m["b1"], "w2": m["w2"], "b2": m["b2"],
+                "mean": m["mean"], "std": m["std"],
+                "threshold": float(getattr(self.settings, "CUSTOM_WAKE_THRESHOLD", 0.0)
+                                   or float(m["threshold"])),
+                "features": AudioFeatures(ncpu=1),
+            }
+            self.log.info("Custom wake model ready (%s, threshold=%.2f).",
+                          os.path.basename(path), self._custom_wake["threshold"])
+        except Exception as e:  # noqa: BLE001
+            self.log.warning("Custom wake model unavailable: %s", str(e)[:200])
+            self._custom_wake_failed = True
+            self._custom_wake = None
+        return self._custom_wake
+
+    def _wait_for_wake_custom(self, cw) -> bool:
+        """Streaming detection: 80ms chunks -> embeddings -> MLP score.
+
+        Needs 2 consecutive frames over the threshold (patience) so a single
+        noisy frame can never wake NEXUS.
+        """
+        try:
+            import numpy as np
+            import sounddevice as sd
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Audio deps missing (sounddevice/numpy): %s", e)
+            return self._wait_for_wake_transcribe()
+
+        feats = cw["features"]
+        th = cw["threshold"]
+        n_frames = 7  # 1.28 s embedding window (matches training)
+        run = 0
+        try:
+            feats.reset()
+            with sd.InputStream(
+                samplerate=_SAMPLE_RATE,
+                channels=_CHANNELS,
+                dtype="int16",
+                blocksize=_OWW_CHUNK,
+            ) as stream:
+                while True:
+                    data, _ = stream.read(_OWW_CHUNK)
+                    chunk = data[:, 0] if data.ndim > 1 else data
+                    feats(np.asarray(chunk, dtype=np.int16))
+                    try:
+                        x = feats.get_features(n_frames).reshape(1, -1).astype("float32")
+                    except Exception:
+                        continue  # buffer not warm yet
+                    xn = (x - cw["mean"]) / cw["std"]
+                    h = np.maximum(0, xn @ cw["w1"] + cw["b1"])
+                    z = h @ cw["w2"] + cw["b2"]
+                    score = float((1 / (1 + np.exp(-z))).ravel()[0])
+                    run = run + 1 if score >= th else 0
+                    if run >= 2:
+                        self.log.info("Wake word detected (custom, score=%.2f).", score)
+                        feats.reset()
+                        return True
+        except Exception as e:  # noqa: BLE001
+            self.log.error("Custom wake stream failed: %s", e)
+            time.sleep(0.5)
+            return self._wait_for_wake_transcribe()
 
     def _play_wake_chime(self) -> None:
         """Short rising two-tone chime so you know NEXUS is now listening."""

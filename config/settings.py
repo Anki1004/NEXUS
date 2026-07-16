@@ -115,8 +115,13 @@ class Settings:
         )
 
         # ---- Voice pipeline (wake word / barge-in / conversation) --------
-        # 'auto' uses openWakeWord if installed, else transcribe-and-match.
+        # 'auto': custom "nexus" model if trained -> openWakeWord -> transcribe.
+        # 'custom' | 'openwakeword' | 'transcribe' force a specific engine.
         self.WAKEWORD_ENGINE = self._s("WAKEWORD_ENGINE", "auto") or "auto"
+        # Locally trained neural "nexus" detector (wakeword/train.py output).
+        self.CUSTOM_WAKE_MODEL = self._s("CUSTOM_WAKE_MODEL", "")
+        # 0 = use the threshold calibrated at training time.
+        self.CUSTOM_WAKE_THRESHOLD = self._f("CUSTOM_WAKE_THRESHOLD", 0.0)
         # Pretrained openWakeWord model: hey_jarvis / alexa / hey_mycroft ...
         self.OPENWAKEWORD_MODEL = self._s("OPENWAKEWORD_MODEL", "hey_jarvis")
         self.WAKEWORD_THRESHOLD = self._f("WAKEWORD_THRESHOLD", 0.5)
