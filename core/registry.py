@@ -36,6 +36,9 @@ _CORE_TOOLS = [
     "power_control", "security_mode", "unlock_pc", "list_processes",
     "free_up_ram", "analyze_data", "translate_doc", "review_code", "screen_help",
     "teach_routine", "run_routine", "list_routines", "morning_briefing",
+    "repo_task", "list_known_facts", "forget_fact",
+    "set_timer", "set_reminder", "list_reminders", "cancel_reminder",
+    "click_text",
 ]
 
 # Words too generic to help match a tool.

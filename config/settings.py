@@ -125,6 +125,10 @@ class Settings:
         # Pretrained openWakeWord model: hey_jarvis / alexa / hey_mycroft ...
         self.OPENWAKEWORD_MODEL = self._s("OPENWAKEWORD_MODEL", "hey_jarvis")
         self.WAKEWORD_THRESHOLD = self._f("WAKEWORD_THRESHOLD", 0.5)
+        # AeroLink gateway (Anthropic-compatible proxy) for repo coding tasks.
+        self.AEROLINK_API_KEY = self._s("AEROLINK_API_KEY", "")
+        self.AEROLINK_BASE_URL = self._s("AEROLINK_BASE_URL", "https://capi.aerolink.lat")
+        self.AEROLINK_MODEL = self._s("AEROLINK_MODEL", "claude-sonnet-5")
         # Reply language policy: auto (match the user), hi (always Hindi),
         # en (always English). Voice follows the reply text's language.
         self.REPLY_LANG = (self._s("REPLY_LANG", "auto") or "auto").lower()

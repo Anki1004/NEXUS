@@ -54,6 +54,8 @@ _TOOL_MODULES = [
     "code_agent",
     "routines",
     "briefing",
+    "aerolink_coder",
+    "screen_actions",
 ]
 
 loaded: list[str] = []

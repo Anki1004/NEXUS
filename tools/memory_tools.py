@@ -147,3 +147,30 @@ def forget_fact(key):
     except Exception as e:  # noqa: BLE001
         log.error("forget_fact failed: %s", e)
         return "Sorry, I couldn't update my memory."
+
+
+@tool(
+    name="list_known_facts",
+    description=(
+        "List EVERYTHING NEXUS remembers about the user (all stored facts). "
+        "Call when the user asks 'mere baare mein kya kya yaad hai', 'what do "
+        "you know about me', or wants to audit/see their stored memory."
+    ),
+    parameters={"type": "object", "properties": {}},
+)
+def list_known_facts():
+    try:
+        mem = _memory()
+        if mem is None:
+            return "My memory isn't available right now."
+        facts = mem.all_facts()
+        if not facts:
+            return "Abhi tak kuch yaad nahi rakha. 'yaad rakhna ...' bolo to save kar lunga."
+        lines = [f"{k}: {v}" for k, v in list(facts.items())[:60]]
+        more = len(facts) - len(lines)
+        return ("Mujhe ye sab yaad hai — " + " | ".join(lines)
+                + (f" | ...aur {more} facts" if more > 0 else "")
+                + ". Kuch galat/private hai to bolo 'bhool jao <cheez>'.")
+    except Exception as e:  # noqa: BLE001
+        log.error("list_known_facts failed: %s", e)
+        return "Sorry, memory padh nahi paya."
