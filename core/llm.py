@@ -159,13 +159,20 @@ class LLMRouter:
             candidates = ["nvidia_vision", "gemini", "ollama_vision"]
         elif task == "complex":
             candidates = [
-                "cerebras", "nvidia_complex", "github", "gemini",
+                "cerebras", "nvidia_complex", "github", "gemini", "glm",
                 "groq", "nvidia_normal", "openrouter",
                 "ollama_complex", "ollama",
             ]
+        elif task == "fast":
+            # No tools + short prompt -> lead with the lowest-latency providers.
+            # groq is superb here (fast, and the 128-tool cap is moot with 0
+            # tools); ollama stays last as the always-on local fallback.
+            candidates = [
+                "cerebras", "groq", "github", "gemini", "nvidia_normal", "ollama",
+            ]
         else:  # normal
             candidates = [
-                "cerebras", "github", "nvidia_normal", "gemini",
+                "cerebras", "github", "nvidia_normal", "gemini", "glm",
                 "groq", "openrouter", "ollama",
             ]
 
@@ -181,6 +188,7 @@ class LLMRouter:
         return {
             "groq": bool(c.GROQ_API_KEYS),
             "gemini": bool(c.GEMINI_API_KEYS),
+            "glm": bool(c.GLM_API_KEYS),
             "cerebras": bool(c.CEREBRAS_API_KEY),
             "openrouter": bool(c.OPENROUTER_API_KEY),
             "github": bool(c.GITHUB_TOKEN),
@@ -254,6 +262,17 @@ class LLMRouter:
         if provider == "gemini":
             return self._rotate_gemini(
                 c.GEMINI_API_KEYS, model="gemini-2.5-flash",
+                messages=messages, tools=tools, images=images,
+                max_tokens=max_tokens, temperature=temperature,
+                timeout=_CLOUD_TIMEOUT,
+            )
+
+        if provider == "glm":
+            # Zhipu AI / Z.ai - OpenAI-compatible, free-tier "flash" models.
+            return self._rotate(
+                "glm", c.GLM_API_KEYS,
+                base_url=c.GLM_BASE_URL,
+                model=c.GLM_MODEL or "glm-4.5-flash",
                 messages=messages, tools=tools, images=images,
                 max_tokens=max_tokens, temperature=temperature,
                 timeout=_CLOUD_TIMEOUT,

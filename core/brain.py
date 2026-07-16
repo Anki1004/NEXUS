@@ -10,9 +10,49 @@ returned and both turns are persisted to memory.
 from __future__ import annotations
 
 from core.logger import get_logger
+import re as _re
+
 from core.hud_link import hud_state, hud_text, hud_tool
 
 _MAX_ITERS = 5
+
+# Fast-agent gate: any of these tokens (EN or romanized-Hindi) means the user
+# probably wants an ACTION/tool, so we must use the full agent, not the fast
+# no-tool path. Kept broad on purpose — a false "not fast" only costs a little
+# latency, while a false "fast" would drop a real tool call.
+_ACTION_TOKENS = frozenset("""
+open close kholo khol band launch start run play chalao gaana song music video
+youtube search dhundo google browse website site url link download install
+timer remind reminder alarm yaad note save write file folder create make banao
+build code fix debug repo git commit push clone screenshot screen dekho padho
+read weather mausam temperature email mail gmail whatsapp message bhejo send call
+contact volume brightness mute battery power shutdown restart lock unlock sleep
+wallpaper clipboard copy paste calculate calc translate news stock price
+recall forget delete remove routine briefing update spotify map directions
+time date day baje samay din tareekh clock
+system ram cpu disk uptime storage processes performance
+""".split())
+
+_GREETING_RE = _re.compile(
+    r"\b(hi|hello|hey|namaste|namaskar|kaise ho|kaisi ho|kaise hain|how are you|"
+    r"kya haal|kya chal|thanks|thank you|shukriya|dhanyavaad|good morning|"
+    r"good night|shubh|bye|goodbye|alvida|ok|okay|thik hai|acha|nice|great|"
+    r"tum kaun|who are you|kaun ho|tumhara naam)\b", _re.I)
+
+
+def _is_fast_chat(text: str) -> bool:
+    """True for conversational, no-tool queries that can skip the agent loop."""
+    t = (text or "").strip().lower()
+    if not t:
+        return False
+    words = _re.findall(r"[^\s]+", t)
+    if any(w.strip(".,!?;:") in _ACTION_TOKENS for w in words):
+        return False
+    if _GREETING_RE.search(t):
+        return True
+    # Short, action-free utterances (chit-chat, quick general questions) —
+    # the model answers directly; no tool was going to fire anyway.
+    return len(words) <= 12
 
 _SYSTEM_PROMPT = (
     "You are NEXUS, a witty, concise, Iron-Man-style personal AI assistant for "
@@ -93,6 +133,11 @@ class Brain:
         self.memory = memory
         self.speaker = speaker
         self.log = logger or get_logger(__name__)
+        try:
+            from config.settings import settings
+            self._fast_enabled = bool(getattr(settings, "FAST_AGENT", True))
+        except Exception:  # noqa: BLE001
+            self._fast_enabled = True
 
     # ------------------------------------------------------------------ #
     def handle(self, user_text: str, language: str = "en") -> str:
@@ -104,6 +149,29 @@ class Brain:
         hud_state("thinking")
 
         messages = self._build_messages(user_text, language)
+
+        # FAST AGENT: purely conversational / no-tool queries ("kaise ho",
+        # "India ki capital kya hai", "thanks") skip the 150-tool spec build
+        # AND the agentic loop — one call to the fastest provider, instant
+        # reply. Any hint of a tool action falls through to the full agent.
+        if getattr(self, "_fast_enabled", True) and _is_fast_chat(user_text):
+            try:
+                resp = self.router.chat(messages, tools=[], task="fast")
+                txt = (resp.get("content") or "").strip() if isinstance(resp, dict) else ""
+                if txt:
+                    self.log.info("Fast-agent reply (no tools).")
+                    try:
+                        self.memory.add_turn("user", user_text)
+                        self.memory.add_turn("assistant", txt)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    hud_text("nexus", txt)
+                    hud_state("idle")
+                    return txt
+                # empty -> fall through to the full agent below
+            except Exception as e:  # noqa: BLE001
+                self.log.debug("Fast agent fell through: %s", e)
+
         specs = []
         try:
             # Send only the tools relevant to this query (+ a core set). Offering

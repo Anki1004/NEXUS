@@ -39,6 +39,7 @@ def test_tool_loop_then_final_answer(tmp_memory):
     )
     registry = FakeRegistry()
     brain = Brain(router, registry, tmp_memory)
+    brain._fast_enabled = False
 
     reply = brain.handle("say hi via the tool", "en")
 
@@ -63,6 +64,7 @@ def test_empty_reply_falls_back_to_tool_output(tmp_memory):
         ]
     )
     brain = Brain(router, FakeRegistry(), tmp_memory)
+    brain._fast_enabled = False
     assert brain.handle("fetch data", "en") == "echoed:data"
 
 
@@ -72,6 +74,7 @@ def test_router_crash_gives_graceful_reply(tmp_memory):
             raise RuntimeError("all providers down")
 
     brain = Brain(CrashRouter(), FakeRegistry(), tmp_memory)
+    brain._fast_enabled = False
     reply = brain.handle("hello", "en")
     assert "wrong" in reply.lower()
 
@@ -83,6 +86,7 @@ def test_memory_context_injected(tmp_memory):
 
     router = ScriptedRouter([{"content": "ok", "tool_calls": []}])
     brain = Brain(router, FakeRegistry(), tmp_memory)
+    brain._fast_enabled = False
     brain.handle("hello", "en")
 
     sys_text = " ".join(
@@ -97,5 +101,6 @@ def test_memory_context_injected(tmp_memory):
 def test_empty_input_short_circuits(tmp_memory):
     router = ScriptedRouter([])          # must never be called
     brain = Brain(router, FakeRegistry(), tmp_memory)
+    brain._fast_enabled = False
     assert brain.handle("   ", "en") == ""
     assert router.seen_messages == []

@@ -125,6 +125,10 @@ class Settings:
         # Pretrained openWakeWord model: hey_jarvis / alexa / hey_mycroft ...
         self.OPENWAKEWORD_MODEL = self._s("OPENWAKEWORD_MODEL", "hey_jarvis")
         self.WAKEWORD_THRESHOLD = self._f("WAKEWORD_THRESHOLD", 0.5)
+        # Fast agent: answer purely-conversational, no-tool queries with one
+        # quick call (no tool specs, no agentic loop). Set false to always use
+        # the full agent.
+        self.FAST_AGENT = self._b("FAST_AGENT", True)
         # AeroLink gateway (Anthropic-compatible proxy) for repo coding tasks.
         self.AEROLINK_API_KEY = self._s("AEROLINK_API_KEY", "")
         self.AEROLINK_BASE_URL = self._s("AEROLINK_BASE_URL", "https://capi.aerolink.lat")
