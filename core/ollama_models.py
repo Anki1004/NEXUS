@@ -25,11 +25,11 @@ log = get_logger(__name__)
 _PREFS = {
     "chat": [
         "qwen3:14b", "qwen3", "mistral-nemo", "command-r", "gemma3",
-        "phi4:latest", "phi4", "llama3.1", "llama3", "minimax", "glm-",
+        "phi4:latest", "phi4", "llama3.1", "llama3", "minimax", "glm",
     ],
     "complex": [
         "deepseek-r1", "phi4-reasoning", "qwen3:14b", "command-r", "qwen3",
-        "mixtral", "llama3.1", "minimax", "glm-",
+        "mixtral", "llama3.1", "minimax", "glm",
     ],
     "vision": [
         "qwen2.5vl", "qwen3-vl", "gemma3", "llava", "minicpm-v", "moondream",
