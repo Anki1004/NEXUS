@@ -14,7 +14,10 @@ import re as _re
 
 from core.hud_link import hud_state, hud_text, hud_tool
 
-_MAX_ITERS = 5
+# Tool rounds per request. 5 made multi-step jobs ("find the file, read it,
+# summarise it, send it to my phone") give up one call short; 8 covers them and
+# is still a hard stop against a model looping on the same tool.
+_MAX_ITERS = 8
 
 # Fast-agent gate: any of these tokens (EN or romanized-Hindi) means the user
 # probably wants an ACTION/tool, so we must use the full agent, not the fast

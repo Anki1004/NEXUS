@@ -8,6 +8,8 @@ Returns the normalized ``{"content", "tool_calls"}`` dict from
 """
 from __future__ import annotations
 
+import json
+
 import re
 import time
 
@@ -43,19 +45,82 @@ _GROQ_MAX_TOOLS = 128
 # NVIDIA NIM retires hosted models over time; a model that 404s wastes a chain
 # slot. Map known-dead names to a currently-hosted equivalent so the provider
 # keeps working without editing .env.
+# Verified 2026-09-08 against /v1/models + a live tool-call probe:
+#   normal  -> nvidia/nemotron-3.5-lightning-30b-a3b (2.5 s, tool calls OK)
+#   complex -> nvidia/nemotron-3-super-120b-a12b     (3.2 s, tool calls OK)
+#   vision  -> meta/llama-3.2-11b-vision-instruct     (1.0 s; the 90b variant
+#              times out on a cold start)
+# Dead: every meta/llama-3.x text model (410 Gone), mistral-large-3-675b,
+# gemma-2-*, llama-3.1-405b, nemotron-ultra-253b (listed but 404s).
 _NVIDIA_DEAD_MODELS = {
     "google/gemma-2-27b-it",
     "google/gemma-2-9b-it",
     "mistralai/mistral-small-24b-instruct",
+    "mistralai/mistral-large-3-675b-instruct-2512",
+    "meta/llama-3.3-70b-instruct",
+    "meta/llama-3.1-405b-instruct",
+    "meta/llama-3.1-70b-instruct",
+    "meta/llama-3.1-8b-instruct",
+    "nvidia/llama-3.1-nemotron-ultra-253b-v1",
 }
-_NVIDIA_NORMAL_DEFAULT = "meta/llama-3.3-70b-instruct"
-_NVIDIA_COMPLEX_DEFAULT = "meta/llama-3.1-405b-instruct"
+_NVIDIA_NORMAL_DEFAULT = "nvidia/nemotron-3.5-lightning-30b-a3b"
+_NVIDIA_COMPLEX_DEFAULT = "nvidia/nemotron-3-super-120b-a12b"
+
+# Same story for the other hosted providers (all verified 2026-09-08):
+#   groq      llama-3.3-70b-versatile is gone (404); openai/gpt-oss-120b answers
+#             tool calls in <1 s. It is a reasoning model, so reasoning_effort is
+#             pinned low or the thinking eats the completion budget.
+#   openrouter meta-llama/llama-3.3-70b-instruct:free is no longer free (404);
+#             nvidia/nemotron-3.5-lightning:free answers tool calls; the gemma-4
+#             :free models are permanently 429 on the free tier.
+#   github    models.inference.ai.azure.com no longer resolves and the new
+#             models.github.ai endpoint returns 410 Gone for both the catalog
+#             and chat -> the GitHub Models free API is retired; kept last.
+_GROQ_MODEL = "openai/gpt-oss-120b"
+_GROQ_EXTRA_BODY = {"reasoning_effort": "low"}
+# Groq also rejects large request BODIES (413 Payload Too Large), not just >128
+# tools. Measured 2026-09-08 with the real registry: 50 selected tools (28 KB
+# of JSON) succeed, 66 tools (37 KB) fail. The brain's select_specs() can hand
+# over 60+ tools for a broad query, so trim by bytes, keeping the most relevant
+# (they arrive relevance-ordered).
+_GROQ_TOOL_BYTES = 24000
+
+
+def _trim_tools_for_groq(tools):
+    """Keep the leading tools whose JSON fits Groq's request-body limit."""
+    if not tools:
+        return tools
+    kept, used = [], 2
+    for t in tools[:_GROQ_MAX_TOOLS]:
+        size = len(json.dumps(t)) + 1
+        if used + size > _GROQ_TOOL_BYTES:
+            break
+        kept.append(t)
+        used += size
+    return kept
+_OPENROUTER_DEFAULT = "nvidia/nemotron-3.5-lightning:free"
+_OPENROUTER_DEAD_MODELS = {
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "meta-llama/llama-3.1-70b-instruct:free",
+    "meta-llama/llama-3.1-8b-instruct:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+}
+_GITHUB_BASE_URL = "https://models.github.ai/inference"
+_GITHUB_MODEL = "openai/gpt-4o-mini"
 
 
 def _nvidia_model(configured: str | None, default: str) -> str:
     """Return a usable NVIDIA model, healing empty/retired model names."""
     if not configured or configured in _NVIDIA_DEAD_MODELS:
         return default
+    return configured
+
+
+def _openrouter_model(configured: str | None) -> str:
+    """Return a usable OpenRouter model, healing empty/retired model names."""
+    if not configured or configured in _OPENROUTER_DEAD_MODELS:
+        return _OPENROUTER_DEFAULT
     return configured
 
 
@@ -148,32 +213,33 @@ class LLMRouter:
         c = self.cfg
         chain: list[str] = []
 
-        # Order = reliability first for OUR workload. NEXUS sends a large tool
-        # list (150+); cerebras/github/nvidia handle that fine, so they lead.
-        # groq HARD-CAPS at 128 tools and its free tier has a tight TPM limit,
-        # so with the full toolset it usually fails - it sits late (and we trim
-        # its tool list, see _dispatch). gemini's free keys rate-limit often and
-        # openrouter's :free model is chronically 429, so both sit late too.
+        # Order = what actually answers, fastest first (re-measured 2026-09-08
+        # with a live tool-call probe through core.providers):
+        #   groq gpt-oss-120b 0.8 s, nvidia nemotron 2.5-3.2 s, gemini 2.5-flash
+        #   ~1 s, openrouter nemotron:free ~4 s. cerebras now answers 402
+        #   (free credit exhausted) and github's free API is 410 Gone, so both
+        #   sit at the very end where they cost nothing unless everything else
+        #   is down. groq HARD-CAPS at 128 tools (trimmed in _dispatch) and its
+        #   free TPM is tight, which is exactly what the failover is for.
         # ollama is the always-available local last resort.
         if want_vision or has_images:
             candidates = ["nvidia_vision", "gemini", "ollama_vision"]
         elif task == "complex":
             candidates = [
-                "cerebras", "nvidia_complex", "github", "gemini", "glm",
-                "groq", "nvidia_normal", "openrouter",
+                "groq", "nvidia_complex", "gemini", "glm", "openrouter",
+                "nvidia_normal", "cerebras", "github",
                 "ollama_complex", "ollama",
             ]
         elif task == "fast":
             # No tools + short prompt -> lead with the lowest-latency providers.
-            # groq is superb here (fast, and the 128-tool cap is moot with 0
-            # tools); ollama stays last as the always-on local fallback.
             candidates = [
-                "cerebras", "groq", "github", "gemini", "nvidia_normal", "ollama",
+                "groq", "gemini", "nvidia_normal", "openrouter", "cerebras",
+                "github", "ollama",
             ]
         else:  # normal
             candidates = [
-                "cerebras", "github", "nvidia_normal", "gemini", "glm",
-                "groq", "openrouter", "ollama",
+                "groq", "nvidia_normal", "gemini", "glm", "openrouter",
+                "cerebras", "github", "ollama",
             ]
 
         for p in candidates:
@@ -249,13 +315,14 @@ class LLMRouter:
         if provider == "groq":
             # Groq rejects requests with more than 128 tools (and its free-tier
             # TPM is tight), so trim to stay under the hard limit.
-            groq_tools = tools[:_GROQ_MAX_TOOLS] if tools else tools
+            groq_tools = _trim_tools_for_groq(tools)
             return self._rotate(
                 "groq", c.GROQ_API_KEYS,
                 base_url="https://api.groq.com/openai/v1",
-                model="llama-3.3-70b-versatile",
+                model=_GROQ_MODEL,
                 messages=messages, tools=groq_tools, images=images,
                 max_tokens=max_tokens, temperature=temperature,
+                extra_body=_GROQ_EXTRA_BODY,
                 timeout=_CLOUD_TIMEOUT,
             )
 
@@ -289,7 +356,7 @@ class LLMRouter:
         if provider == "openrouter":
             return providers.call_openai_compatible(
                 "https://openrouter.ai/api/v1", c.OPENROUTER_API_KEY,
-                model=c.OPENROUTER_MODEL or "openai/gpt-4o-mini",
+                model=_openrouter_model(c.OPENROUTER_MODEL),
                 messages=messages, tools=tools, images=images,
                 max_tokens=max_tokens, temperature=temperature,
                 extra_headers={
@@ -301,8 +368,8 @@ class LLMRouter:
 
         if provider == "github":
             return providers.call_openai_compatible(
-                "https://models.inference.ai.azure.com", c.GITHUB_TOKEN,
-                model="gpt-4o-mini", messages=messages, tools=tools,
+                _GITHUB_BASE_URL, c.GITHUB_TOKEN,
+                model=_GITHUB_MODEL, messages=messages, tools=tools,
                 images=images, max_tokens=max_tokens, temperature=temperature,
                 timeout=_CLOUD_TIMEOUT,
             )
@@ -369,7 +436,7 @@ class LLMRouter:
 
     # --- multi-key rotation helpers ----------------------------------- #
     def _rotate(self, name, keys, *, base_url, model, messages, tools, images,
-                max_tokens, temperature, timeout=_CLOUD_TIMEOUT):
+                max_tokens, temperature, timeout=_CLOUD_TIMEOUT, extra_body=None):
         if not keys:
             raise RuntimeError(f"{name}: no keys configured")
         start = self._next_key(name, keys)
@@ -386,7 +453,7 @@ class LLMRouter:
                 return providers.call_openai_compatible(
                     base_url, key, model=model, messages=messages, tools=tools,
                     images=images, max_tokens=max_tokens, temperature=temperature,
-                    timeout=timeout,
+                    timeout=timeout, extra_body=extra_body,
                 )
             except Exception as e:  # noqa: BLE001
                 last_err = e

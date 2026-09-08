@@ -334,6 +334,9 @@ def _build_app():
         except Exception:
             lang = "en"
 
+        # Remote trigger: tools that could execute commands read this flag and
+        # downgrade to edit-only (see tools/code_agent.py code_headless).
+        ctx.remote_request = True
         try:
             log.info("Mobile command (%s): %s", lang, text)
             reply = brain.handle(text, lang)
@@ -341,6 +344,8 @@ def _build_app():
         except Exception as e:  # noqa: BLE001
             log.error("brain.handle failed for mobile command: %s", e)
             return jsonify(error="Sorry, something went wrong handling that."), 500
+        finally:
+            ctx.remote_request = False
 
         return jsonify(reply=reply, lang=lang)
 

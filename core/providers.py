@@ -152,8 +152,13 @@ def call_openai_compatible(
     temperature: float = 0.7,
     extra_headers: dict | None = None,
     timeout: int = DEFAULT_TIMEOUT,
+    extra_body: dict | None = None,
 ) -> dict:
-    """Call any OpenAI-compatible /chat/completions endpoint."""
+    """Call any OpenAI-compatible /chat/completions endpoint.
+
+    ``extra_body`` merges provider-specific fields into the request (for
+    example Groq's ``reasoning_effort`` for gpt-oss models).
+    """
     url = base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -170,6 +175,8 @@ def call_openai_compatible(
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
+    if extra_body:
+        payload.update(extra_body)
 
     resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
     resp.raise_for_status()

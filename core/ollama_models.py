@@ -20,23 +20,25 @@ log = get_logger(__name__)
 
 # Preference order per role. Matched as substrings against installed tag names,
 # so "qwen3" matches "qwen3:14b". Ordered best -> acceptable. Local models are
-# preferred (offline); working cloud-routed Ollama models are listed as a
-# last-resort fallback (minimax before glm, since glm-*:cloud needs extra auth).
+# preferred (offline). The cloud-routed tags (glm-5:cloud, minimax-m2.5:cloud)
+# were both retired by Ollama in July 2026 and answer 410 Gone, so they are no
+# longer listed; qwen3:4b is the small local model pulled 2026-09-08 so the
+# "qwen3" entry always has something to match.
 _PREFS = {
     "chat": [
-        "qwen3:14b", "qwen3", "mistral-nemo", "command-r", "gemma3",
-        "phi4:latest", "phi4", "llama3.1", "llama3", "minimax", "glm",
+        "qwen3:14b", "qwen3:8b", "qwen3", "mistral-nemo", "command-r", "gemma3",
+        "phi4:latest", "phi4", "llama3.1", "llama3",
     ],
     "complex": [
-        "deepseek-r1", "phi4-reasoning", "qwen3:14b", "command-r", "qwen3",
-        "mixtral", "llama3.1", "minimax", "glm",
+        "deepseek-r1", "phi4-reasoning", "qwen3:14b", "qwen3:8b", "command-r",
+        "qwen3", "mixtral", "llama3.1",
     ],
     "vision": [
         "qwen2.5vl", "qwen3-vl", "gemma3", "llava", "minicpm-v", "moondream",
     ],
     "code": [
         "qwen2.5-coder", "qwen3-coder", "deepseek-coder", "codellama",
-        "qwen3:14b", "minimax",
+        "qwen3:14b", "qwen3",
     ],
     "embed": [
         "nomic-embed-text", "mxbai-embed", "bge-", "all-minilm", "snowflake",

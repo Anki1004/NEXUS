@@ -27,6 +27,11 @@ class Context:
         self.notify = _noop_notify  # callable(text) -> send a push/Telegram msg
         self.last_file = None     # str: absolute path of the most recently created/saved file
         self.last_upload = None   # str: absolute path of the most recently uploaded INBOUND file/image
+        # True only while a request that came in over the network (Telegram,
+        # Discord, the mobile server) is being handled. Tools that could run
+        # arbitrary commands (tools/code_agent.py full_auto) read it to refuse
+        # remote code execution. Set by the integrations, never by the brain.
+        self.remote_request = False
 
 
 # Module-level singleton.

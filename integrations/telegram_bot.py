@@ -1038,11 +1038,17 @@ def _build_bot() -> TelegramBot | None:
             lang = detect_language(text)
         except Exception:  # noqa: BLE001
             lang = "en"
+        # Mark the request as remote for its whole lifetime so code_headless
+        # and friends refuse --dangerously-skip-permissions: a phone message
+        # must never become remote code execution on the laptop.
+        ctx.remote_request = True
         try:
             return brain.handle(text, lang)
         except Exception as e:  # noqa: BLE001
             log.error("brain.handle failed (telegram): %s", e)
             return "Sorry, I couldn't process that."
+        finally:
+            ctx.remote_request = False
 
     return TelegramBot(token=token, chat_id=chat_id, on_message=_on_message)
 

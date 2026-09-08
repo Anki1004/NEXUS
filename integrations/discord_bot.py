@@ -65,8 +65,16 @@ def start_discord() -> str:
             from core.language import detect_language
             # brain.handle is sync; run it off the event loop.
             import asyncio
-            reply = await asyncio.get_event_loop().run_in_executor(
-                None, lambda: str(brain.handle(text, detect_language(text))))
+
+            def _handle_remote():
+                # Discord is a remote trigger: no command execution from here.
+                ctx.remote_request = True
+                try:
+                    return str(brain.handle(text, detect_language(text)))
+                finally:
+                    ctx.remote_request = False
+
+            reply = await asyncio.get_event_loop().run_in_executor(None, _handle_remote)
             if reply:
                 await message.channel.send(reply[:1900])
         except Exception as e:  # noqa: BLE001
